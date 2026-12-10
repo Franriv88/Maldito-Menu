@@ -343,6 +343,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (cfg.titleFontSize)   r.style.setProperty('--title-font-size',   cfg.titleFontSize + 'px');
         r.style.setProperty('--title-font-weight', cfg.titleBold === false ? '400' : '700');
         r.style.setProperty('--title-font-style',  cfg.titleItalic ? 'italic' : 'normal');
+        // Alineación de títulos y productos (left | center | right; CSS en menu-styles.css)
+        const al = v => (['left', 'center', 'right'].includes(v) ? v : 'left');
+        r.dataset.titleAlign = al(cfg.titleAlign);
+        r.dataset.itemAlign  = al(cfg.itemAlign);
         // Solo se descargan las tipografías que usa este menú (catálogo en Js/fonts.js)
         if (typeof loadMenuFonts === 'function') loadMenuFonts(cfg.fontFamily, cfg.titleFontFamily);
         if (cfg.logoSize)        r.style.setProperty('--logo-size',         cfg.logoSize + 'px');

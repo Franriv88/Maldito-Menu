@@ -17,9 +17,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="./Css/menu-styles.css?v=34">
+    <link rel="stylesheet" href="./Css/menu-styles.css?v=35">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=33">
+    <link rel="stylesheet" href="styles.css?v=34">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -141,11 +141,13 @@
                             <button type="button" class="style-toggle" id="cfg-titleBold" aria-pressed="true" title="Títulos en negrita"><b>N</b> Negrita</button>
                             <button type="button" class="style-toggle" id="cfg-titleItalic" aria-pressed="false" title="Títulos en cursiva"><i>C</i> Cursiva</button>
                         </div>
+                        <div class="title-style-row align-row" role="group" aria-label="Títulos"><button type="button" class="style-toggle align-btn" data-align-field="titleAlign" data-align="left" aria-pressed="true" title="Títulos a la izquierda"><i data-lucide="align-left" style="width:14px;height:14px"></i></button><button type="button" class="style-toggle align-btn" data-align-field="titleAlign" data-align="center" aria-pressed="false" title="Títulos centrados"><i data-lucide="align-center" style="width:14px;height:14px"></i></button><button type="button" class="style-toggle align-btn" data-align-field="titleAlign" data-align="right" aria-pressed="false" title="Títulos a la derecha"><i data-lucide="align-right" style="width:14px;height:14px"></i></button></div>
                         <p class="ctrl-help">Los títulos pueden tener una tipografía distinta a la de los productos.</p>
                     </div>
                     <div class="sidebar-section">
                         <label class="ctrl-label">Fuente de productos <span class="ctrl-help-inline">(nombres y descripciones)</span></label>
                         <select id="cfg-fontFamily" class="ctrl-select"></select>
+                        <div class="title-style-row align-row" role="group" aria-label="Productos"><button type="button" class="style-toggle align-btn" data-align-field="itemAlign" data-align="left" aria-pressed="true" title="Productos a la izquierda"><i data-lucide="align-left" style="width:14px;height:14px"></i></button><button type="button" class="style-toggle align-btn" data-align-field="itemAlign" data-align="center" aria-pressed="false" title="Productos centrados"><i data-lucide="align-center" style="width:14px;height:14px"></i></button><button type="button" class="style-toggle align-btn" data-align-field="itemAlign" data-align="right" aria-pressed="false" title="Productos a la derecha"><i data-lucide="align-right" style="width:14px;height:14px"></i></button></div>
                         <p class="ctrl-help premium-fonts-note" hidden>Las tipografías marcadas con ✦ (caligráficas, pizarra y estilo asiático) están incluidas en los planes avanzados. <a href="./checkout.html">Ver planes</a></p>
                     </div>
                     <div class="sidebar-section">
@@ -393,7 +395,7 @@
     <script src="./Js/fonts.js?v=2"></script>
     <script src="./Js/guide-steps.js?v=2"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="script.js?v=46"></script>
+    <script src="script.js?v=47"></script>
     <script src="./Js/pdf-menu-parser.js?v=1"></script>
     <script src="./Js/pdf-import.js?v=1"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>

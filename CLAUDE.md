@@ -110,7 +110,7 @@ restaurants/{restaurantId}/
     styles:      { fontFamily, titleFontFamily, fontSize, titleFontSize,
                    titleColor, textColor, bgPage, bgMenu, headerMode,
                    logoBase64, logoStorageUrl, faviconBase64, faviconStorageUrl,
-                   logoSize, logoOpacity, logoPosX (0–100, posición horizontal del logo; 50 = centro → --logo-pos),
+                   logoSize, logoOpacity, titleAlign / itemAlign ('left'|'center'|'right' → html[data-title-align|data-item-align]), logoPosX (0–100, posición horizontal del logo; 50 = centro → --logo-pos),
                    menuBgPosX / menuBgPosY (0–100, background-position) y menuBgZoom (50–300 %, escala sobre cover)
                      ← encuadre de la imagen de fondo del menú (menuBgFrameCss en script.js = applyMenuBackground del menú),
                    menuLangs: ['en', 'de', 'fr']  ← idiomas además del español (sin el campo: ['en']; [] = solo español).

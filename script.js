@@ -2007,6 +2007,8 @@ function applyStyles(cfg) {
     r.style.setProperty('--logo-pos', `${Math.max(0, Math.min(100, cfg.logoPosX ?? 50))}%`);
     r.style.setProperty('--title-font-weight', cfg.titleBold === false ? '400' : '700');
     r.style.setProperty('--title-font-style',  cfg.titleItalic ? 'italic' : 'normal');
+    // Alineación de títulos y productos (styles.titleAlign / itemAlign: left | center | right) → html[data-*-align]
+    applyTextAlign(cfg);
     // Vista previa del fondo del menú (imagen + desenfoque + capa de color), igual que el menú público
     Object.assign(editorMenuBg, {
         image: cfg.menuBgImage || '', blur: cfg.menuBgBlur || 0,
@@ -2203,10 +2205,28 @@ function initSidebarUX() {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleDrawer(false); });
 }
 
+// Alineación de los textos del menú: html[data-title-align] y html[data-item-align] (CSS en menu-styles.css)
+function applyTextAlign(cfg) {
+    const ok = v => ['left', 'center', 'right'].includes(v) ? v : 'left';
+    const r = document.documentElement;
+    if ('titleAlign' in cfg || !r.dataset.titleAlign) r.dataset.titleAlign = ok(cfg.titleAlign);
+    if ('itemAlign'  in cfg || !r.dataset.itemAlign)  r.dataset.itemAlign  = ok(cfg.itemAlign);
+}
+// cfg completo (al cargar) o parcial ({ titleAlign: 'center' } al hacer clic: solo cambian esos botones)
+function syncAlignButtons(cfg, partial = false) {
+    document.querySelectorAll('.align-btn').forEach(btn => {
+        const f = btn.dataset.alignField;
+        if (partial && !(f in cfg)) return;
+        const v = ['left', 'center', 'right'].includes(cfg[f]) ? cfg[f] : 'left';
+        btn.setAttribute('aria-pressed', String(btn.dataset.align === v));
+    });
+}
+
 function populateStyleControls(cfg) {
     const setVal = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.value = val; };
     document.getElementById('cfg-titleBold')?.setAttribute('aria-pressed', String(cfg.titleBold !== false));
     document.getElementById('cfg-titleItalic')?.setAttribute('aria-pressed', String(!!cfg.titleItalic));
+    syncAlignButtons(cfg);
     const norm = v => (v && typeof normalizeFontCss === 'function') ? normalizeFontCss(v) : v;
     setVal('cfg-fontFamily',      norm(cfg.fontFamily));
     setVal('cfg-titleFontFamily', norm(cfg.titleFontFamily) || '');
@@ -2380,6 +2400,14 @@ function initStyleControls() {
             saveStyleField(field, on);
         });
     });
+
+    // ── Alineación de títulos / productos ─────────────────────
+    document.querySelectorAll('.align-btn').forEach(btn => btn.addEventListener('click', () => {
+        const field = btn.dataset.alignField, val = btn.dataset.align;
+        applyTextAlign({ [field]: val });
+        syncAlignButtons({ [field]: val }, true);
+        saveStyleField(field, val);
+    }));
 
     // ── Fuente de títulos ─────────────────────────────────────
     const titleFontSel = document.getElementById('cfg-titleFontFamily');

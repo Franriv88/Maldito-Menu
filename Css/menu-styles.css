@@ -760,3 +760,29 @@ body.ordering-closed .to-banner { text-align: center; line-height: 1.45; padding
     margin: .45rem 0 .8rem; text-align: center; font-style: italic; line-height: 1.3;
     font-size: calc(var(--base-font-size, 14px) * .82); color: var(--text-color); opacity: .85;
 }
+
+/* ── Alineación de títulos y productos (styles.titleAlign / itemAlign → html[data-title-align|data-item-align]) ── */
+html[data-title-align="center"] .menu-content h2,
+html[data-title-align="center"] .input-category-title { text-align: center; }
+html[data-title-align="right"] .menu-content h2,
+html[data-title-align="right"] .input-category-title { text-align: right; }
+
+/* Centrado: nombre y precio juntos en el medio; la descripción también centrada */
+html[data-item-align="center"] .menu-item:not(.admin-item) .item-header { justify-content: center; gap: .6em; flex-wrap: wrap; }
+html[data-item-align="right"]  .menu-item:not(.admin-item) .item-header { justify-content: flex-end; gap: .6em; flex-wrap: wrap; }
+html[data-item-align="center"] .item-desc { text-align: center; }
+html[data-item-align="right"]  .item-desc { text-align: right; }
+html[data-item-align="center"] .item-desc .desc-list,
+html[data-item-align="right"]  .item-desc .desc-list { list-style-position: inside; padding-left: 0; }
+/* Con los botones de pedir en mesa (+ / −) el nombre ocupa el espacio libre: se centra ahí */
+html[data-item-align="center"] .item-header:has(.to-add) { flex-wrap: nowrap; }
+html[data-item-align="center"] .item-header:has(.to-add) .producto { text-align: center; }
+html[data-item-align="right"]  .item-header:has(.to-add) { flex-wrap: nowrap; }
+html[data-item-align="right"]  .item-header:has(.to-add) .producto { text-align: right; }
+
+/* Editor: se alinea el texto dentro de los campos */
+html[data-item-align="center"] .admin-item .input-product,
+html[data-item-align="center"] .admin-item .input-description { text-align: center; }
+html[data-item-align="right"]  .admin-item .input-product,
+html[data-item-align="right"]  .admin-item .input-description { text-align: right; }
+html[data-item-align="right"] .menu-note { text-align: right; }

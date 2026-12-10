@@ -1419,6 +1419,8 @@ body.preview-mode .img-delete-btn { display: none !important; }
     background: transparent; border: 1px solid rgba(200,184,154,.25); color: rgba(200,184,154,.6); transition: all .15s;
 }
 .style-toggle b, .style-toggle i { font-family: Georgia, serif; font-size: .9rem; }
+.align-row { margin-top: 6px; }
+.align-row .style-toggle { padding: 5px 6px; }
 .style-toggle:hover { border-color: #c8b89a; color: #c8b89a; }
 .style-toggle[aria-pressed="true"] { background: #c8b89a; border-color: #c8b89a; color: #161412; }
 body.light .style-toggle { border-color: rgba(100,80,50,.3); color: rgba(60,42,20,.6); }
