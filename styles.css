@@ -1873,7 +1873,8 @@ body.light .pim-btn.primary { background: #6b5135; border-color: #6b5135; color:
 body.light .pim-drop { color: #6b5135; border-color: rgba(100,80,50,.4); background: rgba(100,80,50,.04); }
 body.light .pim-drop b { color: #3a2e22; }
 body.light .pim-tips, body.light .pim-hint, body.light .pim-page small, body.light .pim-sec summary small,
-body.light .pim-sec li small, body.light .pim-opts small, body.light .pim-col-h, body.light .pim-fonts li span { color: rgba(60,42,20,.6); }
+body.light .pim-sec li small, body.light .pim-opts small, body.light .pim-col-h, body.light .pim-fonts li span,
+body.light .pim-fonts li small, body.light .pim-logo small { color: rgba(60,42,20,.6); }
 body.light .pim-page, body.light .pim-sec { border-color: rgba(100,80,50,.2); background: #fff; }
 body.light .pim-page.on { border-color: #6b5135; background: rgba(107,81,53,.06); }
 body.light .pim-sec li em { color: #6b5135; }

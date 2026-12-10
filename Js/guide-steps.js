@@ -1,6 +1,6 @@
 // Pasos del instructivo (Js/guide.js). Las imágenes están en img/guide/{id}-{n}-{dark|light}.webp
 // (capturas reales de la app). Si cambia algo de la pantalla, actualizar el texto y la captura.
-const GUIDE_IMG_VERSION = 2;
+const GUIDE_IMG_VERSION = 3;
 
 const GUIDE_STEPS = {
     editor: () => [
@@ -12,6 +12,17 @@ const GUIDE_STEPS = {
                    <p>Seguí estos pasos y en unos minutos lo tenés listo.</p>`,
         },
         {
+            img: 'img/guide/editor-pdf',
+            title: '¿Ya tenés tu menú en PDF?',
+            html: `<p>En <b>Diseño → Importar desde PDF</b> elegís el archivo y el sistema copia tu menú: secciones, productos, precios y notas, y también los colores, las tipografías, las columnas, el logo y el pie.</p>
+                   <ul>
+                     <li>Marcá las <b>páginas</b> que son del menú (las que tienen precios ya vienen marcadas).</li>
+                     <li>Revisá la vista previa y elegí si <b>reemplaza</b> tu menú o se <b>agrega al final</b>.</li>
+                     <li>Después ajustás a mano lo que haga falta, como en cualquier menú.</li>
+                   </ul>
+                   <span class="gd-tip">Si no te gusta cómo quedó, «Volver al menú anterior» lo deja como estaba. Funciona con PDFs que tienen el texto escrito, no con fotos o escaneos.</span>`,
+        },
+        {
             img: 'img/guide/editor-2',
             title: 'Cargá tus productos',
             html: `<ul>
@@ -19,6 +30,7 @@ const GUIDE_STEPS = {
                      <li>La <b>descripción</b> es opcional. Si empezás una línea con «- » se arma una lista.</li>
                      <li><b>+ Agregar</b> suma otro producto debajo.</li>
                      <li>La <b>X</b> roja de la derecha borra el producto.</li>
+                     <li>Las <b>notas</b> (por ejemplo «*Todos los cafés pueden ser fríos») van en letra chica y sin precio. Tocá la etiqueta <b>Nota</b> para convertirla en producto.</li>
                    </ul>`,
         },
         {
@@ -28,7 +40,8 @@ const GUIDE_STEPS = {
                    <ul>
                      <li>Tocá un título para cambiarlo.</li>
                      <li><b>Agregar nuevo título y sus productos</b> suma otro dentro de la misma sección.</li>
-                     <li>Con las <b>flechas</b> subís o bajás la sección completa; el <b>tacho</b> la elimina.</li>
+                     <li>Para <b>mover una sección</b>, mantenela presionada o agarrala de la manija <b>⠿</b> y arrastrala hacia arriba, hacia abajo o a la otra columna. También podés usar las <b>flechas</b>.</li>
+                     <li>El <b>tacho</b> elimina la sección.</li>
                      <li>Al final del menú, <b>Agregar sección</b> crea una nueva.</li>
                    </ul>`,
         },
@@ -48,7 +61,17 @@ const GUIDE_STEPS = {
             img: 'img/guide/editor-5',
             title: 'Elegí el diseño de cada sección',
             html: `<p>El botón <b>Diseño</b> de cada sección te deja elegir qué va de cada lado: texto e imagen, la imagen a la izquierda o a la derecha, dos columnas de texto o una imagen a lo ancho (según tu plan).</p>
-                   <p>Las flechas <b>⇄</b> intercambian los lados.</p>`,
+                   <p>Las flechas <b>⇄</b> intercambian los lados. Con <b>Solo texto, sin imagen</b> los productos ocupan todo el ancho.</p>`,
+        },
+        {
+            img: 'img/guide/editor-cols',
+            title: 'La hoja en una o dos columnas',
+            html: `<p>En <b>Diseño → Columnas de la hoja</b> elegís si el menú va en <b>1</b> o <b>2 columnas</b>. Cada columna tiene sus propias secciones y productos.</p>
+                   <ul>
+                     <li>Para pasar una sección de una columna a la otra, arrastrala (mantenela presionada o agarrala de <b>⠿</b>).</li>
+                     <li>Cada columna puede tener <b>fondo propio</b>, otro color de títulos y de productos, y el <b>borde de arriba en arco</b>.</li>
+                   </ul>
+                   <span class="gd-tip">En el celular las columnas se muestran una debajo de la otra.</span>`,
         },
         {
             img: 'img/guide/editor-6',
@@ -56,7 +79,7 @@ const GUIDE_STEPS = {
             html: `<p>En <b>Diseño → Encabezado</b> elegís qué se ve arriba del menú:</p>
                    <ul>
                      <li><b>Un título</b>: el nombre de tu local, escrito con la tipografía de los títulos.</li>
-                     <li><b>Tu logo</b>: arrastrá la imagen ahí mismo y ajustá el tamaño y la opacidad.</li>
+                     <li><b>Tu logo</b>: arrastrá la imagen ahí mismo y ajustá el tamaño, la opacidad y la <b>posición</b> (a la izquierda, al centro o a la derecha). También podés arrastrar el logo directamente en el menú.</li>
                    </ul>
                    <span class="gd-tip">Un PNG con fondo transparente queda mejor. Si tu logo tiene fondo, probá «Quitar fondo».</span>`,
         },
@@ -64,8 +87,8 @@ const GUIDE_STEPS = {
             img: 'img/guide/editor-7',
             title: 'Tipografías y colores',
             html: `<ul>
-                     <li><b>Tipografías</b>: la letra de los títulos y la de los productos, sus tamaños, negrita y cursiva.</li>
-                     <li><b>Colores y fondos</b>: el color de los títulos, de los textos, del fondo del menú y de los costados. También podés poner una imagen de fondo.</li>
+                     <li><b>Tipografías</b>: la letra de los títulos y la de los productos, sus tamaños, negrita y cursiva, y si van <b>a la izquierda, centrados o a la derecha</b>.</li>
+                     <li><b>Colores y fondos</b>: el color de los títulos, de los textos, del fondo del menú y de los costados. También podés poner una imagen de fondo, y acercarla, alejarla o moverla.</li>
                    </ul>
                    <p>Cada cambio se ve al instante a la izquierda y <b>se guarda solo</b>.</p>`,
         },
