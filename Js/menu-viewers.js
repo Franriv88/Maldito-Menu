@@ -347,6 +347,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof loadMenuFonts === 'function') loadMenuFonts(cfg.fontFamily, cfg.titleFontFamily);
         if (cfg.logoSize)        r.style.setProperty('--logo-size',         cfg.logoSize + 'px');
         if (cfg.logoOpacity != null) r.style.setProperty('--logo-opacity',  (cfg.logoOpacity / 100).toString());
+        r.style.setProperty('--logo-pos', `${Math.max(0, Math.min(100, cfg.logoPosX ?? 50))}%`);   // posición horizontal del logo
         // El favicon es siempre el de Cubierto (no se reemplaza por el del restaurante)
     }
 
@@ -375,6 +376,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         imgEl.style.backgroundImage = `url('${cfg.menuBgImage}')`;
         imgEl.style.filter          = `blur(${cfg.menuBgBlur || 0}px)`;
+        // Encuadre (igual que menuBgFrameCss en script.js): posición 0–100 y zoom 50–300 % desde ese punto
+        const fx = Math.max(0, Math.min(100, cfg.menuBgPosX ?? 50)), fy = Math.max(0, Math.min(100, cfg.menuBgPosY ?? 50));
+        const fz = Math.max(50, Math.min(300, cfg.menuBgZoom ?? 100)) / 100;
+        imgEl.style.backgroundPosition = `${fx}% ${fy}%`;
+        imgEl.style.transformOrigin    = `${fx}% ${fy}%`;
+        imgEl.style.transform          = fz === 1 ? '' : `scale(${fz})`;
 
         const ovlOpacity = (cfg.menuBgOverlayOpacity ?? 0) / 100;
         ovlEl.style.backgroundColor = cfg.menuBgOverlayColor || 'transparent';
@@ -551,17 +558,37 @@ document.addEventListener('DOMContentLoaded', () => {
         if (Array.isArray(imageConfig.sections) && imageConfig.sections.length) {
             sections = imageConfig.sections.filter(s => s?.key).map(s => {
                 const legacy = SECCIONES_CONFIG.find(x => x.imgKey === s.key);
-                return { imgKey: s.key, categorias: (s.cats || []).filter(Boolean), layout: legacy?.layout || 'normal' };
+                return { imgKey: s.key, categorias: (s.cats || []).filter(Boolean), layout: legacy?.layout || 'normal', col: s.col === 1 ? 1 : 0 };
             });
         } else {
             const order = Array.isArray(imageConfig.sectionOrder) ? imageConfig.sectionOrder : [];
             const pos = k => { const i = order.indexOf(k); return i === -1 ? 100 + SECCIONES_CONFIG.findIndex(x => x.imgKey === k) : i; };
             sections = [...SECCIONES_CONFIG].sort((a, b) => pos(a.imgKey) - pos(b.imgKey));
         }
+        // Hoja en 2 columnas (config/images.columns): cada sección va en la suya (sections[].col), y cada columna
+        // puede tener fondo, colores y arco propios (config/images.colStyle). Igual que en script.js.
+        const twoCols = imageConfig.columns === 2;
+        let colEls = null;
+        if (twoCols) {
+            const wrap = document.createElement('div');
+            wrap.className = 'menu-cols cols-2';
+            const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+            colEls = [0, 1].map(i => {
+                const st = (Array.isArray(imageConfig.colStyle) && imageConfig.colStyle[i]) || {};
+                const el = document.createElement('div');
+                el.className = 'menu-col' + (hex(st.bg) ? ' col-colored' : '') + (hex(st.bg) && st.arch ? ' col-arch' : '');
+                if (hex(st.bg)) el.style.setProperty('--primary-color', st.bg);
+                if (hex(st.titleColor)) el.style.setProperty('--title-color', st.titleColor);
+                if (hex(st.textColor))  el.style.setProperty('--text-color', st.textColor);
+                wrap.appendChild(el);
+                return el;
+            });
+            menuContainer.appendChild(wrap);
+        }
         sections.forEach(sec => {
-            // Diseño de la sección: text-image (por defecto), text-text (2 columnas) o
-            // image-wide (SOLO la imagen a lo ancho: los productos de la sección no se muestran)
-            const mode = ['text-image', 'text-text', 'image-wide'].includes(imageConfig[`${sec.imgKey}_mode`]) ? imageConfig[`${sec.imgKey}_mode`] : 'text-image';
+            // Diseño de la sección: text-image (por defecto), text-text (2 columnas),
+            // image-wide (SOLO la imagen a lo ancho: los productos de la sección no se muestran) o text-only (sin imagen)
+            const mode = ['text-image', 'text-text', 'image-wide', 'text-only'].includes(imageConfig[`${sec.imgKey}_mode`]) ? imageConfig[`${sec.imgKey}_mode`] : 'text-image';
             const hasProducts = sec.categorias.some(cat => (byCategory[cat] || []).length > 0);
             if (!hasProducts && mode !== 'image-wide') return; // "solo imagen" se muestra aunque no tenga productos
 
@@ -570,7 +597,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const refW = mode === 'image-wide' ? IMG_REF_WIDE : IMG_REF_WIDTH;
             // Sin imagen cargada no se muestra ninguna (nada de imágenes de relleno): los productos
             // ocupan todo el ancho, y una sección "solo imagen" sin imagen no se muestra
-            const imgSrc  = imageData[sec.imgKey] || imageConfig[sec.imgKey] || null;
+            const imgSrc  = mode === 'text-only' ? null : (imageData[sec.imgKey] || imageConfig[sec.imgKey] || null);
             if (!imgSrc && mode === 'image-wide') return;
             const heightVal = typeof imageConfig[`${sec.imgKey}_height`] === 'number' ? imageConfig[`${sec.imgKey}_height`] : 300;
             const flipH  = imageConfig[`${sec.imgKey}_flipH`]  === true;
@@ -593,6 +620,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const title = typeof catTitles[cat] === 'string' ? catTitles[cat] : (LEGACY_CATS.includes(cat) ? cat : '');
                 if (title) contentHTML += `<h2>${TCH(title)}</h2>`;
                 productos.forEach(item => {
+                    if (item.nota) {   // aviso suelto: sin precio y no se pide desde la mesa
+                        contentHTML += `<p class="menu-note">${TCH(item.nombre)}</p>`;
+                        return;
+                    }
                     const desc = String(TC(String(item.descripcion || '').trim()) || '').trim();   // sin descripción: no se despliega
                     const hasPrice = !stylesConfig.hidePrices && item.precio !== null && item.precio !== undefined && item.precio !== '';
                     contentHTML += `
@@ -615,8 +646,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="menu-image-layer"
                          style="aspect-ratio:${refW} / ${heightVal};background-image:url('${imgSrc}');background-position:${posX}% ${posY}%;background-size:auto ${zoom}%;transform:translate(${shiftX}%, ${shiftY}%)${flipH ? ' scaleX(-1)' : ''};"></div>
                 </div>` : ''}`;
-            menuContainer.appendChild(sectionEl);
+            (colEls ? colEls[sec.col === 1 ? 1 : 0] : menuContainer).appendChild(sectionEl);
         });
+        // Una columna que quedó vacía no ocupa lugar: la otra usa todo el ancho
+        colEls?.forEach(el => { if (!el.children.length) el.remove(); });
 
         // Guía de primera visita (con ?mesa= la decide table-ordering.js según si se puede pedir)
         if (!new URLSearchParams(location.search).has('mesa')) window.MenuGuide.show('view');

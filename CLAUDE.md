@@ -55,6 +55,12 @@ Js/guide.js         Instructivo paso a paso (botón flotante «Instructivo» + v
 Js/guide-steps.js   Textos de cada paso (editor y pedidos; pedidos tiene variante catering). Las imágenes son capturas
                     reales en img/guide/{id}-{n}[c]-{dark|light}.webp: si cambia la pantalla, actualizar texto y captura
                     (y subir GUIDE_IMG_VERSION) · estilos en Css/guide.css
+Js/pdf-menu-parser.js Lee la estructura de un menú del texto de un PDF (sin DOM; se puede probar en Node con pdfjs-dist):
+                    columnas (franja vertical del medio sin texto), títulos (letra ≥ 1,3× el cuerpo), productos (negrita
+                    más usada), precios, notas sueltas, encabezado (arriba del 1.er título) y pie
+Js/pdf-import.js    «Importar desde PDF» del editor: PDF.js (jsDelivr) → páginas → parser + colores tomados de la página
+                    dibujada en canvas (fondo, columna con fondo propio/arco, color de títulos/productos) + encabezado
+                    recortado como PNG sin fondo (logo). Antes de escribir guarda config/importBackup («Volver al menú anterior»)
 functions/index.js  Cloud Functions: OTP, pagos MP, cupones, placeOrder, printerPoll
 ```
 
@@ -97,13 +103,16 @@ Para HTML estático usar `<i data-lucide="name"></i>` + llamar `lucide.createIco
 ```
 restaurants/{restaurantId}/
   productos/          ← items del menú
-    {docId}: { nombre, precio, categoria, descripcion, orden, ordenProducto }
+    {docId}: { nombre, precio, categoria, descripcion, orden, ordenProducto, nota? }
+             ← nota: true = aviso suelto (sin precio, letra chica, no se pide desde la mesa; ej. «*Todos los cafés…»)
 
   config/
     styles:      { fontFamily, titleFontFamily, fontSize, titleFontSize,
                    titleColor, textColor, bgPage, bgMenu, headerMode,
                    logoBase64, logoStorageUrl, faviconBase64, faviconStorageUrl,
-                   logoSize, logoOpacity,
+                   logoSize, logoOpacity, logoPosX (0–100, posición horizontal del logo; 50 = centro → --logo-pos),
+                   menuBgPosX / menuBgPosY (0–100, background-position) y menuBgZoom (50–300 %, escala sobre cover)
+                     ← encuadre de la imagen de fondo del menú (menuBgFrameCss en script.js = applyMenuBackground del menú),
                    menuLangs: ['en', 'de', 'fr']  ← idiomas además del español (sin el campo: ['en']; [] = solo español).
                                                      Lo respetan el menú (MenuI18n.setAllowed) y translateMenu (403) }
     images:      { (img1..img4 viejos: se migran solos a imageData al abrir el editor),
@@ -112,14 +121,19 @@ restaurants/{restaurantId}/
                    img1_shiftX / img1_shiftY (desplazamiento en % del recuadro),
                    img1_zoom (20–500, % del alto del recuadro), img1_height (150–900),
                    img1_width (25–70, % de la sección que ocupa la imagen en Texto + Imagen; por defecto 40),
-                   img1_mode: text-image | text-text (2 columnas) | image-wide (SOLO imagen a lo ancho; sus productos no se muestran) }
+                   img1_mode: text-image | text-text (2 columnas) | image-wide (SOLO imagen a lo ancho; sus productos no se muestran)
+                              | text-only (sin imagen, productos a todo el ancho; lo usan las secciones importadas de un PDF),
+                   columns: 1 | 2  ← hoja en 2 columnas, cada sección en la suya (sections[].col 0 izq / 1 der). En celular se apilan
+                   colStyle: [{ bg, titleColor, textColor, arch }, …]  ← por columna ('' = colores generales; arch = arco arriba) }
                  ← text-text / image-wide requieren el beneficio opt-in "section_layouts" del plan
-    images.sections: [{ key: 'img1', cats: ['CAFÉ DE ESPECIALIDAD'] }, { key: 'img5', cats: ['c_lx2k9a', …] }, …]
+    images.sections: [{ key: 'img1', cats: ['CAFÉ DE ESPECIALIDAD'], col: 0 }, { key: 'img5', cats: ['c_lx2k9a', …], col: 1 }, …]
+                 ← en el editor se mueven con ▲▼ o arrastrando (mantener presionada la sección o la manija ⠿; initSectionDrag)
                  ← secciones dinámicas EN ORDEN (botón "+" agrega imgN nuevas, nunca reutiliza una clave);
                    cada sección tiene 1+ títulos (cats) con sus productos. Sin este campo (restaurantes
                    anteriores) se arma desde SECCIONES_CONFIG + images.sectionOrder (que se sigue escribiendo)
                  ← imágenes de sección en Storage: restaurants/{id}/section-imgN-{ts}.webp (≤1600 px)
     footer:      { notice, address, socials: [{network, url, color}] }
+    importBackup: { at, products, images, styles, footer, categoryTitles, partial }  ← copia previa a «Importar desde PDF»
     categoryTitles: { 'CAFÉ DE ESPECIALIDAD': 'Entradas', c_lx2k9a: 'Pastas', c_x: '' }  ← '' = sin encabezado
 
   translations/{en|de|fr}: { t: { sha1(texto): traducción }, updatedAt }  ← caché de la function translateMenu

@@ -210,10 +210,64 @@ const canAddSections = () => !!hasBenefit(window.userBenefits, 'extra_sections')
 
 function resolveSections(imageConfig, byCategory) {
     if (Array.isArray(imageConfig.sections) && imageConfig.sections.length) {
-        return imageConfig.sections.filter(s => s?.key).map(s => ({ key: s.key, cats: (s.cats || []).filter(Boolean) }));
+        return imageConfig.sections.filter(s => s?.key).map(s => ({ key: s.key, cats: (s.cats || []).filter(Boolean), col: s.col === 1 ? 1 : 0 }));
     }
     return orderedSections(SECCIONES_CONFIG, imageConfig.sectionOrder)
-        .map(sec => ({ key: sec.imgKey, cats: sec.categorias.filter((c, i) => i === 0 || (byCategory[c] || []).length) }));
+        .map(sec => ({ key: sec.imgKey, cats: sec.categorias.filter((c, i) => i === 0 || (byCategory[c] || []).length), col: 0 }));
+}
+
+// ── Columnas de la hoja (config/images.columns: 1 | 2) ───────
+// Con 2 columnas cada sección va en la suya (sections[].col: 0 izquierda, 1 derecha) y cada columna puede tener
+// su propio fondo, colores y borde superior en arco (config/images.colStyle: [{ bg, titleColor, textColor, arch }, …]).
+// Con 1 columna se conserva la columna de cada sección (por si se vuelve a 2). Igual en menu-viewers.js.
+window.menuColumns = 1;
+window.menuColStyle = [{}, {}];
+
+function columnsShellHTML(n) {
+    return `<div class="menu-cols cols-${n}">` +
+        Array.from({ length: n }, (_, c) => `<div class="menu-col" data-col="${c}">${addSectionHTML()}</div>`).join('') +
+        `</div>`;
+}
+
+// Fondo, colores y arco de cada columna (solo con 2 columnas)
+function applyColumnStyles() {
+    document.querySelectorAll('#admin-menu-container .menu-col').forEach(col => {
+        const st = window.menuColumns === 2 ? (window.menuColStyle[+col.dataset.col] || {}) : {};
+        const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+        col.style.setProperty('--primary-color', hex(st.bg) || '');
+        if (!hex(st.bg)) col.style.removeProperty('--primary-color');
+        hex(st.titleColor) ? col.style.setProperty('--title-color', st.titleColor) : col.style.removeProperty('--title-color');
+        hex(st.textColor)  ? col.style.setProperty('--text-color', st.textColor)   : col.style.removeProperty('--text-color');
+        col.classList.toggle('col-colored', !!hex(st.bg));
+        col.classList.toggle('col-arch', !!hex(st.bg) && !!st.arch);
+    });
+}
+
+// Pasa el editor a 1 o 2 columnas sin recargar: las secciones se mueven a su columna
+function setColumns(n, { save = true } = {}) {
+    const container = document.getElementById('admin-menu-container');
+    const shell = container?.querySelector('.menu-cols');
+    if (!shell) return;
+    const sections = [...container.querySelectorAll('.menu-section[data-img-key]')];
+    if (n === 2 && sections.length > 1 && !sections.some(s => s.dataset.col === '1')) {
+        // Primera vez en 2 columnas: la mitad de abajo pasa a la derecha (después se acomodan arrastrando)
+        const half = Math.ceil(sections.length / 2);
+        sections.forEach((s, i) => { s.dataset.col = i < half ? '0' : '1'; });
+    }
+    if (window.menuColumns === 2 && n === 1) {
+        // De 2 a 1: primero la izquierda y después la derecha
+        sections.sort((a, b) => (+a.dataset.col || 0) - (+b.dataset.col || 0));
+    }
+    window.menuColumns = n;
+    shell.outerHTML = columnsShellHTML(n);
+    const cols = container.querySelectorAll('.menu-col');
+    sections.forEach(s => {
+        const col = cols[n === 2 ? (+s.dataset.col || 0) : 0];
+        col.querySelector(':scope > .add-section-wrap').before(s);
+    });
+    applyColumnStyles();
+    updateSectionMoveButtons();
+    if (save) saveSections({ columns: n });
 }
 
 // Título del editor: el guardado; si no hay, el nombre viejo (es lo que ya ve el público)
@@ -309,6 +363,7 @@ auth.onAuthStateChanged(async user => {
         await renderAdminMenu();
         applyBenefitGating();
         initBgImageControls();
+        initColumnControls();
 
         if (isReadonly && isSuperAdmin) enterPreviewMode(nombre, !isOwnerUser);
         else if (supportGrant?.active) enterSupportMode(nombre, supportGrant.expiresAt);
@@ -429,17 +484,23 @@ async function renderAdminMenu() {
         window.menuSections = resolveSections(imageConfig, byCategory);
         window.menuSections.forEach(s => { if (!s.cats.length) s.cats.push(newCatKey()); });
         const ctx = { imageConfig, sectionImage, catTitles, byCategory };
-        const sectionsHTML = window.menuSections
+        window.menuColumns  = imageConfig.columns === 2 ? 2 : 1;
+        window.menuColStyle = [0, 1].map(i => ({ ...(Array.isArray(imageConfig.colStyle) ? imageConfig.colStyle[i] : null) }));
+        container.innerHTML = columnsShellHTML(window.menuColumns);
+        const cols = container.querySelectorAll('.menu-col');
+        window.menuSections
             .filter(s => canAddSections() || FREE_SECTIONS.includes(s.key))
-            .map(s => buildSectionHTML(s, ctx));
-
-        container.innerHTML = sectionsHTML.join('') + addSectionHTML();
+            .forEach(s => cols[window.menuColumns === 2 ? s.col : 0]
+                .querySelector(':scope > .add-section-wrap').insertAdjacentHTML('beforebegin', buildSectionHTML(s, ctx)));
+        applyColumnStyles();
+        syncColumnControls();
         container.addEventListener('click', handleContainerClick);
         container.addEventListener('input', e => { if (e.target.matches('.input-description')) autosizeDescription(e.target); });
         container.addEventListener('keydown', handleDescriptionKeydown);
         requestAnimationFrame(() => container.querySelectorAll('.input-description').forEach(autosizeDescription));
         initDropZones();
         initCategoryTitleEditors();
+        initSectionDrag(container);
         updateSectionMoveButtons();
         if (!isReadonly) migrateLegacyImages(imageConfig, imageData); // en segundo plano
 
@@ -466,8 +527,9 @@ function buildSectionHTML(sec, { imageConfig, sectionImage, catTitles, byCategor
                 catBlockHTML(cat, categoryTitle(cat, catTitles, byCategory), byCategory[cat] || [])).join('');
 
             return `
-            <div class="menu-section ${layoutClass} mode-${mode}" data-img-key="${key}" data-mode="${mode}" style="position:relative;--img-w:${widthVal}%">
+            <div class="menu-section ${layoutClass} mode-${mode}" data-img-key="${key}" data-mode="${mode}" data-col="${sec.col === 1 ? 1 : 0}" style="position:relative;--img-w:${widthVal}%">
                 <div class="section-toolbar">
+                    <button class="sec-grip" type="button" title="Arrastrá para mover la sección (arriba, abajo o a la otra columna). También podés mantener presionada la sección.">${licon('grip-vertical', 15)}</button>
                     <button class="sec-move" type="button" data-dir="up" title="Subir la sección completa">${licon('chevron-up', 15)}</button>
                     <button class="sec-move" type="button" data-dir="down" title="Bajar la sección completa">${licon('chevron-down', 15)}</button>
                     <button class="layout-picker-btn" type="button" title="Elegir qué va en cada lado de esta sección">${licon('layout-panel-top', 13)} Diseño</button>
@@ -550,10 +612,12 @@ function addSectionHTML() {
         </div>`;
 }
 
+// p.nota: aviso suelto (ej. «*Todos los cafés pueden ser fríos»): sin precio, en letra chica, no se pide desde la mesa
 function buildItemHTML(p) {
-    return `<div class="menu-item admin-item">
+    return `<div class="menu-item admin-item${p.nota ? ' is-note' : ''}"${p.nota ? ' data-nota="1"' : ''}>
         <div class="item-header">
-            <span class="producto"><input class="input-product" value="${esc(p.nombre || '')}" placeholder="Nombre del producto"></span>
+            <button class="note-badge" type="button" title="Es una nota (sin precio, en letra chica). Clic para convertirla en producto">${licon('sticky-note', 12)} Nota</button>
+            <span class="producto"><input class="input-product" value="${esc(p.nombre || '')}" placeholder="${p.nota ? 'Texto de la nota' : 'Nombre del producto'}"></span>
             <span class="precio">$<input class="input-price" type="number" value="${esc(p.precio ?? '')}" placeholder="—" min="0" title="Dejalo vacío para publicar el producto sin precio"></span>
         </div>
         <div class="item-details visible">
@@ -593,6 +657,16 @@ function handleDescriptionKeydown(e) {
 function handleContainerClick(e) {
     const deleteBtn = e.target.closest('.delete-item-btn');
     if (deleteBtn) { deleteBtn.closest('.admin-item').remove(); return; }
+    // Nota → producto (vuelve a tener precio)
+    const noteBadge = e.target.closest('.note-badge');
+    if (noteBadge) {
+        const item = noteBadge.closest('.admin-item');
+        item.classList.remove('is-note');
+        delete item.dataset.nota;
+        item.querySelector('.input-product').placeholder = 'Nombre del producto';
+        item.querySelector('.input-price')?.focus();
+        return;
+    }
 
     // ── Mover la sección completa arriba / abajo ──
     const moveBtn = e.target.closest('.sec-move');
@@ -619,6 +693,11 @@ function handleContainerClick(e) {
         setSectionSides(section, sides);
         return;
     }
+    if (e.target.closest('.lp-textonly')) {
+        const section = e.target.closest('.menu-section');
+        setSectionSides(section, ['text', 'image'], 'text-only');
+        return;
+    }
     if (e.target.closest('.lp-swap')) {
         const section = e.target.closest('.menu-section');
         setSectionSides(section, sectionSides(section).reverse());
@@ -634,7 +713,8 @@ function handleContainerClick(e) {
     if (addCatBtn) { addCategoryBlock(addCatBtn); return; }
     const removeCatBtn = e.target.closest('.remove-cat-btn');
     if (removeCatBtn) { removeCategoryBlock(removeCatBtn.closest('.cat-block')); return; }
-    if (e.target.closest('.add-section-btn')) { addSection(); return; }
+    const addSecBtn = e.target.closest('.add-section-btn');
+    if (addSecBtn) { addSection(addSecBtn); return; }
     const secDelete = e.target.closest('.sec-delete');
     if (secDelete) { deleteSection(secDelete.closest('.menu-section')); return; }
 
@@ -874,6 +954,8 @@ function openImageDock(zone) {
     });
 }
 
+const zoneIsActive = section => !!activeImageZone && section.contains(activeImageZone);
+
 function closeImageDock() {
     if (!activeImageZone) return;
     activeImageZone.classList.remove('img-editing');
@@ -895,8 +977,9 @@ document.addEventListener('pointerdown', e => {
 //   text-image  Texto | Imagen (layout normal) o Imagen | Texto (layout reversed)
 //   text-text   Texto | Texto  → los productos se reparten en 2 columnas
 //   image-wide  Imagen | Imagen → imagen a lo ancho, con los productos debajo
+//   text-only   Solo texto: sin imagen, los productos a todo el ancho (las secciones importadas de un PDF)
 // text-text e image-wide requieren el beneficio de plan "section_layouts".
-const SECTION_MODES = ['text-image', 'text-text', 'image-wide'];
+const SECTION_MODES = ['text-image', 'text-text', 'image-wide', 'text-only'];
 
 function layoutPickerHTML() {
     const side = (name, label) => `
@@ -918,7 +1001,8 @@ function layoutPickerHTML() {
                 <button type="button" class="lp-swap" title="Intercambiar lados">${licon('arrow-left-right', 16)}</button>
                 ${side('right', 'Derecha')}
             </div>
-            <p class="lp-hint">Texto + Texto: los productos en dos columnas · Imagen + Imagen: solo la imagen a lo ancho, sin productos.</p>
+            <button type="button" class="lp-textonly">${licon('align-left', 15)} Solo texto, sin imagen</button>
+            <p class="lp-hint">Texto + Texto: los productos en dos columnas · Imagen + Imagen: solo la imagen a lo ancho, sin productos · Solo texto: los productos a todo el ancho, sin foto.</p>
             <p class="lp-lock" hidden>${licon('lock', 12)} Texto + Texto e Imagen a lo ancho no están incluidos en tu plan.</p>
         </div>`;
 }
@@ -935,16 +1019,18 @@ function sectionSides(section) {
 function renderLayoutPicker(section) {
     const picker = section.querySelector('.layout-picker');
     const [l, r] = sectionSides(section);
+    const textOnly = section.dataset.mode === 'text-only';
     picker.querySelectorAll('.lp-side').forEach(s => {
         const v = s.dataset.side === 'left' ? l : r;
-        s.querySelectorAll('.lp-opt').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+        s.querySelectorAll('.lp-opt').forEach(b => b.classList.toggle('active', !textOnly && b.dataset.v === v));
     });
+    picker.querySelector('.lp-textonly')?.classList.toggle('active', textOnly);
     picker.querySelector('.lp-lock').hidden = canUseSectionLayouts();
 }
 
-async function setSectionSides(section, [l, r]) {
-    const mode = l === r ? (l === 'text' ? 'text-text' : 'image-wide') : 'text-image';
-    if (mode !== 'text-image' && !canUseSectionLayouts()) {
+async function setSectionSides(section, [l, r], forced) {
+    const mode = forced || (l === r ? (l === 'text' ? 'text-text' : 'image-wide') : 'text-image');
+    if ((mode === 'text-text' || mode === 'image-wide') && !canUseSectionLayouts()) {
         const lock = section.querySelector('.lp-lock');
         lock.hidden = false;
         lock.classList.remove('pulse'); void lock.offsetWidth; lock.classList.add('pulse');
@@ -986,6 +1072,7 @@ async function setSectionSides(section, [l, r]) {
         });
     }
     const reversed = mode === 'text-image' && l === 'image';
+    if (zoneIsActive(section)) closeImageDock();
     section.classList.remove(...SECTION_MODES.map(m => `mode-${m}`));
     section.classList.add(`mode-${mode}`);
     section.classList.toggle('layout-reversed', reversed);
@@ -1019,10 +1106,14 @@ function moveSection(section, dir) {
 
 // Secciones tal como están en el editor (orden y títulos de cada una)
 function currentSections() {
-    const shown = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')].map(s => ({
-        key:  s.dataset.imgKey,
-        cats: [...s.querySelectorAll('.cat-block')].map(b => b.dataset.catKey),
-    }));
+    const shown = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')].map(s => {
+        if (window.menuColumns === 2) s.dataset.col = s.closest('.menu-col')?.dataset.col || '0';
+        return {
+            key:  s.dataset.imgKey,
+            cats: [...s.querySelectorAll('.cat-block')].map(b => b.dataset.catKey),
+            col:  s.dataset.col === '1' ? 1 : 0,
+        };
+    });
     // Las que no se muestran en el editor (plan sin secciones adicionales) conservan su lugar al final
     const hidden = (window.menuSections || []).filter(s => !shown.some(x => x.key === s.key));
     return [...shown, ...hidden];
@@ -1075,9 +1166,10 @@ async function removeCategoryBlock(block) {
 }
 
 // Botón "+" del final: agrega una sección nueva con un título y un producto vacíos
-async function addSection() {
+async function addSection(btn) {
     if (isReadonly) return;
-    const wrap = document.querySelector('#admin-menu-container .add-section-wrap');
+    const wrap = btn?.closest('.add-section-wrap') || document.querySelector('#admin-menu-container .add-section-wrap');
+    const col = window.menuColumns === 2 ? (+wrap.closest('.menu-col')?.dataset.col || 0) : 0;
     if (!canAddSections()) {
         const lock = wrap.querySelector('.add-section-lock');
         lock.hidden = false;
@@ -1091,7 +1183,7 @@ async function addSection() {
     const layout = document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]').length % 2 ? 'reversed' : 'normal';
     (window.imageConfigLoaded ||= {})[`${key}_layout`] = layout;
 
-    wrap.insertAdjacentHTML('beforebegin', buildSectionHTML({ key, cats: [newCatKey()] },
+    wrap.insertAdjacentHTML('beforebegin', buildSectionHTML({ key, cats: [newCatKey()], col },
         { imageConfig: { [`${key}_layout`]: layout }, sectionImage: () => null, catTitles: {}, byCategory: {} }));
     const section = wrap.previousElementSibling;
     autosizeDescription(section.querySelector('.input-description'));
@@ -1138,11 +1230,142 @@ async function deleteSection(section) {
 
 // La primera no puede subir y la última no puede bajar
 function updateSectionMoveButtons() {
-    const sections = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')];
-    sections.forEach((s, i) => {
-        s.querySelector('.sec-move[data-dir="up"]').disabled   = i === 0;
-        s.querySelector('.sec-move[data-dir="down"]').disabled = i === sections.length - 1;
+    document.querySelectorAll('#admin-menu-container .menu-col').forEach(col => {
+        const sections = [...col.querySelectorAll(':scope > .menu-section[data-img-key]')];
+        sections.forEach((s, i) => {
+            s.querySelector('.sec-move[data-dir="up"]').disabled   = i === 0;
+            s.querySelector('.sec-move[data-dir="down"]').disabled = i === sections.length - 1;
+        });
+        col.classList.toggle('col-empty', !sections.length);
     });
+}
+
+// ── Arrastrar secciones ───────────────────────────────────────
+// Manteniendo presionada una sección (o al instante desde la manija ⠿) se la agarra: se la puede subir, bajar
+// o pasar a la otra columna. Mientras se arrastra, la sección se ve como una tarjeta chica que sigue al puntero
+// y un hueco marca dónde va a quedar. Esc la deja donde estaba. Funciona con mouse y con el dedo.
+const SEC_HOLD_MS = 450;
+
+function initSectionDrag(container) {
+    if (container.dataset.secDragReady) return;
+    container.dataset.secDragReady = '1';
+    let hold = null, drag = null;
+
+    const cancelHold = () => {
+        if (!hold) return;
+        clearTimeout(hold.timer);
+        hold.section.classList.remove('sec-holding');
+        hold = null;
+    };
+
+    container.addEventListener('pointerdown', e => {
+        if (isReadonly || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        const section = e.target.closest('.menu-section[data-img-key]');
+        if (!section || !container.contains(section)) return;
+        const grip = e.target.closest('.sec-grip');
+        // La foto se arrastra para encuadrarla; botones, selectores y el panel de la foto tienen su propio uso
+        if (!grip && e.target.closest('.drop-zone, .layout-picker, .img-dock, button, select, a, input[type=range]')) return;
+        hold = { section, x: e.clientX, y: e.clientY, id: e.pointerId, grip: !!grip };
+        if (grip) { e.preventDefault(); return; }   // desde la manija arranca al mover, sin esperar
+        section.classList.add('sec-holding');
+        hold.timer = setTimeout(() => { const h = hold; hold = null; h.section.classList.remove('sec-holding'); startDrag(h, h.x, h.y); }, SEC_HOLD_MS);
+    });
+
+    document.addEventListener('pointermove', e => {
+        if (hold && e.pointerId === hold.id) {
+            const moved = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
+            if (hold.grip && moved > 4) { const h = hold; hold = null; startDrag(h, e.clientX, e.clientY); }
+            else if (!hold.grip && moved > 8) cancelHold();   // se movió antes de tiempo: era un clic, selección o desplazamiento
+            return;
+        }
+        if (drag && e.pointerId === drag.id) { drag.x = e.clientX; drag.y = e.clientY; moveDrag(); }
+    });
+    const up = e => {
+        if (hold && e.pointerId === hold.id) cancelHold();
+        if (drag && e.pointerId === drag.id) endDrag(e.type === 'pointercancel');
+    };
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+    // Con el dedo: mientras se arrastra, la pantalla no se desplaza (la mueve el autoscroll)
+    document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+    // Mantener presionado en el celular no abre el menú del navegador
+    container.addEventListener('contextmenu', e => { if (hold || drag) e.preventDefault(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { e.preventDefault(); endDrag(true); } });
+
+    function startDrag(h, x, y) {
+        const { section } = h;
+        if (!section.isConnected) return;
+        closeImageDock();
+        document.activeElement?.blur?.();
+        window.getSelection?.()?.removeAllRanges();
+        const titles = [...section.querySelectorAll('.input-category-title')].map(i => i.value.trim()).filter(Boolean);
+        const count = [...section.querySelectorAll('.input-product')].filter(i => i.value.trim()).length;
+        const ghost = document.createElement('div');
+        ghost.className = 'sec-ghost';
+        ghost.innerHTML = `${licon('grip-vertical', 16)}<span><b>${esc(titles.join(' · ') || 'Sección sin título')}</b>
+            <small>${count === 1 ? '1 producto' : `${count} productos`}</small></span>`;
+        document.body.appendChild(ghost);
+        const ph = document.createElement('div');
+        ph.className = 'sec-placeholder';
+        ph.innerHTML = `<span>${licon('move', 14)} Soltala acá</span>`;
+        section.before(ph);
+        section.classList.add('sec-dragging');
+        document.body.classList.add('sec-drag-active');
+        drag = { section, ghost, ph, id: h.id, x, y, raf: 0 };
+        if (navigator.vibrate) try { navigator.vibrate(15); } catch { /* sin vibración */ }
+        moveDrag();
+        autoScroll();
+    }
+
+    function moveDrag() {
+        if (!drag) return;
+        const { x, y, ghost, ph } = drag;
+        ghost.style.transform = `translate(${x + 14}px, ${y - 18}px)`;
+        // Columna bajo el puntero (o la más cercana)
+        const cols = [...container.querySelectorAll('.menu-col')];
+        let col = cols[0], best = Infinity;
+        cols.forEach(c => {
+            const r = c.getBoundingClientRect();
+            const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+            if (d < best) { best = d; col = c; }
+        });
+        if (!col) return;
+        // Antes de la primera sección cuyo centro quede debajo del puntero
+        const secs = [...col.querySelectorAll(':scope > .menu-section[data-img-key]:not(.sec-dragging)')];
+        const before = secs.find(s => { const r = s.getBoundingClientRect(); return y < r.top + r.height / 2; });
+        const anchor = before || col.querySelector(':scope > .add-section-wrap');
+        if (anchor && ph.nextElementSibling !== anchor) anchor.before(ph);
+    }
+
+    // Cerca del borde de arriba o de abajo de la pantalla, la página se desplaza sola
+    function autoScroll() {
+        if (!drag) return;
+        const edge = 80, { y } = drag;
+        const tb = document.querySelector('.admin-topbar');
+        const top = (tb && getComputedStyle(tb).position !== 'static' ? tb.offsetHeight : 0) + edge;
+        let dy = 0;
+        if (y < top) dy = -Math.ceil((top - y) / 4);
+        else if (y > innerHeight - edge) dy = Math.ceil((y - (innerHeight - edge)) / 4);
+        if (dy) { window.scrollBy(0, Math.max(-28, Math.min(28, dy))); moveDrag(); }
+        drag.raf = requestAnimationFrame(autoScroll);
+    }
+
+    function endDrag(cancel) {
+        const d = drag;
+        drag = null;
+        cancelAnimationFrame(d.raf);
+        d.ghost.remove();
+        document.body.classList.remove('sec-drag-active');
+        d.section.classList.remove('sec-dragging');
+        // La sección no se movió durante el arrastre (solo el hueco): si el hueco quedó pegado a ella, no cambió nada
+        const changed = !cancel && d.ph.previousElementSibling !== d.section && d.ph.nextElementSibling !== d.section;
+        if (changed) d.ph.replaceWith(d.section); else d.ph.remove();
+        if (!changed) return;
+        if (window.menuColumns === 2) d.section.dataset.col = d.section.closest('.menu-col')?.dataset.col || '0';
+        updateSectionMoveButtons();
+        d.section.classList.remove('just-moved'); void d.section.offsetWidth; d.section.classList.add('just-moved');
+        saveSections();
+    }
 }
 
 // Borra de Firestore los productos de las categorías de la sección
@@ -1491,9 +1714,11 @@ async function guardarMenu() {
             // Precio vacío (o inválido) = producto sin precio. Antes estos productos se descartaban.
             const precio      = !isNaN(precioNum) && precioNum >= 0 ? precioNum : null;
             const descripcion = item.querySelector('.input-description')?.value.trim() ?? '';
+            const nota        = item.dataset.nota === '1';
             if (nombre) {
                 productosParaGuardar.push({
-                    nombre, precio, categoria, descripcion,
+                    nombre, precio: nota ? null : precio, categoria, descripcion,
+                    ...(nota ? { nota: true } : {}),
                     orden: catIndex + 1,
                     ordenProducto: index
                 });
@@ -1503,7 +1728,7 @@ async function guardarMenu() {
 
     // Productos sin precio: confirmar antes de publicarlos así
     // (si el menú entero se publica sin precios, no hace falta preguntar)
-    const sinPrecio = productosParaGuardar.filter(p => p.precio === null);
+    const sinPrecio = productosParaGuardar.filter(p => p.precio === null && !p.nota);
     if (sinPrecio.length && !document.getElementById('cfg-hidePrices')?.checked) {
         const lista = sinPrecio.slice(0, 8).map(p => `<li>${esc(p.nombre)}</li>`).join('')
             + (sinPrecio.length > 8 ? `<li>y ${sinPrecio.length - 8} más…</li>` : '');
@@ -1545,6 +1770,7 @@ async function guardarMenu() {
         window.menuSections = currentSections();
         imageConfigActual.sections     = window.menuSections;
         imageConfigActual.sectionOrder = window.menuSections.map(s => s.key);
+        imageConfigActual.columns      = window.menuColumns === 2 ? 2 : 1;
     }
     // Productos de secciones que este plan no muestra en el editor: se conservan tal cual
     const shownKeys  = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')].map(s => s.dataset.imgKey);
@@ -1731,7 +1957,14 @@ function contrastColor(hex) {
 
 // ── Vista previa del fondo del menú en el editor ──────────────
 // Misma estructura que applyMenuBackground() de menu-viewers.js: así se ve igual antes de publicar.
-const editorMenuBg = { image: '', blur: 0, color: '#000000', opacity: 0 };
+const editorMenuBg = { image: '', blur: 0, color: '#000000', opacity: 0, posX: 50, posY: 50, zoom: 100 };
+// Encuadre de la imagen de fondo del menú (igual que menuBgFrameCss en menu-viewers.js):
+// menuBgPosX / menuBgPosY = background-position (0–100), menuBgZoom = 50–300 % sobre "cover" (escala desde ese punto)
+function menuBgFrameCss(posX, posY, zoom) {
+    const x = Math.max(0, Math.min(100, +posX || 0)), y = Math.max(0, Math.min(100, +posY || 0));
+    const z = Math.max(50, Math.min(300, +zoom || 100)) / 100;
+    return { backgroundPosition: `${x}% ${y}%`, transformOrigin: `${x}% ${y}%`, transform: z === 1 ? '' : `scale(${z})` };
+}
 function applyEditorMenuBg() {
     const host = document.querySelector('.admin-menu-editor');
     if (!host) return;
@@ -1750,6 +1983,7 @@ function applyEditorMenuBg() {
     const img = wrap.querySelector('.menu-bg-img'), ovl = wrap.querySelector('.menu-bg-overlay');
     img.style.backgroundImage = `url('${editorMenuBg.image}')`;
     img.style.filter          = `blur(${editorMenuBg.blur}px)`;
+    Object.assign(img.style, menuBgFrameCss(editorMenuBg.posX, editorMenuBg.posY, editorMenuBg.zoom));
     ovl.style.backgroundColor = editorMenuBg.color || 'transparent';
     ovl.style.opacity         = editorMenuBg.opacity / 100;
     document.documentElement.classList.add('has-menu-bg');
@@ -1770,13 +2004,16 @@ function applyStyles(cfg) {
     if (cfg.titleFontSize)   r.style.setProperty('--title-font-size',   cfg.titleFontSize + 'px');
     if (cfg.logoSize)        r.style.setProperty('--logo-size',         cfg.logoSize + 'px');
     if (cfg.logoOpacity != null) r.style.setProperty('--logo-opacity',  (cfg.logoOpacity / 100).toString());
+    r.style.setProperty('--logo-pos', `${Math.max(0, Math.min(100, cfg.logoPosX ?? 50))}%`);
     r.style.setProperty('--title-font-weight', cfg.titleBold === false ? '400' : '700');
     r.style.setProperty('--title-font-style',  cfg.titleItalic ? 'italic' : 'normal');
     // Vista previa del fondo del menú (imagen + desenfoque + capa de color), igual que el menú público
     Object.assign(editorMenuBg, {
         image: cfg.menuBgImage || '', blur: cfg.menuBgBlur || 0,
         color: cfg.menuBgOverlayColor || '#000000', opacity: cfg.menuBgOverlayOpacity || 0,
+        posX: cfg.menuBgPosX ?? 50, posY: cfg.menuBgPosY ?? 50, zoom: cfg.menuBgZoom ?? 100,
     });
+    syncMenuBgFrameControls();
     applyEditorMenuBg();
     const logoPreview    = document.getElementById('logoPreview');
     const logoRemove     = document.getElementById('logoRemoveBtn');
@@ -1814,6 +2051,74 @@ function applyStyles(cfg) {
         ovlOpacity.value = cfg.menuBgOverlayOpacity;
         if (ovlVal) ovlVal.textContent = `${cfg.menuBgOverlayOpacity}%`;
     }
+}
+
+const logoPosLabel = v => (v <= 3 ? 'Izquierda' : v >= 97 ? 'Derecha' : Math.abs(v - 50) <= 2 ? 'Centro' : `${Math.round(v)}%`);
+
+// Controles del encuadre del fondo del menú. Horizontal: «Derecha» mueve la foto a la derecha (= posición 0 %).
+// Vertical: «Subir» muestra más de abajo (= posición 100 %).
+function syncMenuBgFrameControls() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    set('menuBgZoom', editorMenuBg.zoom);
+    set('menuBgPosX', 100 - editorMenuBg.posX);
+    set('menuBgPosY', editorMenuBg.posY);
+    const zv = document.getElementById('menuBgZoomVal');
+    if (zv) zv.textContent = `${editorMenuBg.zoom}%`;
+    const thumb = document.getElementById('menuBgThumb');
+    if (thumb) Object.assign(thumb.style, { backgroundPosition: `${editorMenuBg.posX}% ${editorMenuBg.posY}%`, backgroundSize: editorMenuBg.zoom === 100 ? '' : `${Math.max(100, editorMenuBg.zoom)}% auto` });
+}
+
+// ── Columnas de la hoja: controles de la barra lateral ────────
+function syncColumnControls() {
+    const n = window.menuColumns === 2 ? 2 : 1;
+    document.querySelectorAll('#columnsCtrl .seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.value === n));
+    const box = document.getElementById('colStyleBox');
+    if (box) box.hidden = n !== 2;
+    document.querySelectorAll('#colStyleBox .col-style').forEach(sec => {
+        const st = window.menuColStyle[+sec.dataset.col] || {};
+        sec.querySelectorAll('input[type=checkbox][data-k]').forEach(cb => {
+            const k = cb.dataset.k;
+            cb.checked = k === 'arch' ? !!st.arch : /^#[0-9a-f]{6}$/i.test(st[k] || '');
+            const color = sec.querySelector(`input[type=color][data-k="${k}"]`);
+            if (color) { if (cb.checked) color.value = st[k]; color.disabled = !cb.checked; }
+        });
+    });
+    const sum = document.getElementById('sbSumColumns');
+    if (sum) sum.textContent = n === 2 ? '2 columnas' : '1 columna';
+}
+
+let colStyleSaveTimer = null;
+function initColumnControls() {
+    document.querySelectorAll('#columnsCtrl .seg-btn').forEach(btn => btn.addEventListener('click', () => {
+        if (isReadonly) return;
+        const n = +btn.dataset.value;
+        if (n === window.menuColumns) return;
+        setColumns(n);
+        syncColumnControls();
+    }));
+    const box = document.getElementById('colStyleBox');
+    const readBox = () => [...box.querySelectorAll('.col-style')].map(sec => {
+        const out = {};
+        sec.querySelectorAll('input[type=checkbox][data-k]').forEach(cb => {
+            const k = cb.dataset.k;
+            const color = sec.querySelector(`input[type=color][data-k="${k}"]`);
+            if (color) color.disabled = !cb.checked;
+            if (k === 'arch') out.arch = cb.checked;
+            else out[k] = cb.checked ? color.value : '';
+        });
+        return out;
+    });
+    const onChange = (save) => {
+        window.menuColStyle = readBox();
+        applyColumnStyles();
+        if (!save || isReadonly) return;
+        clearTimeout(colStyleSaveTimer);
+        colStyleSaveTimer = setTimeout(() => restRef().collection('config').doc('images')
+            .set({ colStyle: window.menuColStyle }, { merge: true })
+            .catch(err => console.error('Error guardando las columnas:', err)), 250);
+    };
+    box?.addEventListener('input', () => onChange(false));
+    box?.addEventListener('change', () => onChange(true));
 }
 
 // ── Barra lateral del editor: grupos plegables con resumen y panel en pantallas angostas ──
@@ -1913,6 +2218,9 @@ function populateStyleControls(cfg) {
     setVal('cfg-bgMenu',          cfg.bgMenu);
     setVal('cfg-logoSize',        cfg.logoSize    || 200);
     setVal('cfg-logoOpacity',     cfg.logoOpacity != null ? cfg.logoOpacity : 100);
+    setVal('cfg-logoPosX',        cfg.logoPosX ?? 50);
+    const lpv = document.getElementById('cfg-logoPosXVal');
+    if (lpv) lpv.textContent = logoPosLabel(cfg.logoPosX ?? 50);
     const hidePricesBox = document.getElementById('cfg-hidePrices');
     if (hidePricesBox) hidePricesBox.checked = !!cfg.hidePrices;
     const disclaimerBox = document.getElementById('cfg-showDisclaimer');
@@ -1958,6 +2266,8 @@ function updateAdminHeader() {
     const logoEl   = document.getElementById('adminLogoPreview');
     if (!nameEl || !logoEl) return;
 
+    const headerEl = document.getElementById('adminHeader');
+    if (headerEl) headerEl.style.justifyContent = mode === 'logo' && logoSrc ? 'flex-start' : 'center';
     if (mode === 'logo' && logoSrc) {
         nameEl.style.display  = 'none';
         logoEl.src            = logoSrc;
@@ -2202,6 +2512,48 @@ function initStyleControls() {
             applyLogoStyle();
         });
         logoOpacityInp.addEventListener('change', () => saveStyleField('logoOpacity', parseInt(logoOpacityInp.value)));
+    }
+
+    // ── Logo: posición horizontal (control y arrastrando el logo en el menú) ──
+    const logoPosInp  = document.getElementById('cfg-logoPosX');
+    const logoPosSpan = document.getElementById('cfg-logoPosXVal');
+    const setLogoPos = v => {
+        v = Math.max(0, Math.min(100, Math.round(v)));
+        root.style.setProperty('--logo-pos', v + '%');
+        if (logoPosInp)  logoPosInp.value = v;
+        if (logoPosSpan) logoPosSpan.textContent = logoPosLabel(v);
+        return v;
+    };
+    logoPosInp?.addEventListener('input', () => setLogoPos(+logoPosInp.value));
+    logoPosInp?.addEventListener('change', () => saveStyleField('logoPosX', +logoPosInp.value));
+    const headerLogo = document.getElementById('adminLogoPreview');
+    if (headerLogo && !isReadonly) {
+        headerLogo.title = 'Arrastrá el logo a la izquierda o a la derecha';
+        headerLogo.draggable = false;
+        let start = null;
+        headerLogo.addEventListener('pointerdown', e => {
+            if (e.button !== 0 || document.body.classList.contains('preview-mode')) return;
+            e.preventDefault();
+            start = { x: e.clientX, v: +(logoPosInp?.value ?? 50), id: e.pointerId };
+            headerLogo.setPointerCapture(e.pointerId);
+            headerLogo.classList.add('logo-dragging');
+        });
+        headerLogo.addEventListener('pointermove', e => {
+            if (!start || e.pointerId !== start.id) return;
+            const header = document.getElementById('adminHeader');
+            const cs = getComputedStyle(header);
+            const free = header.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - headerLogo.offsetWidth;
+            if (free <= 0) return;   // el logo ocupa todo el ancho: no hay para dónde moverlo
+            setLogoPos(start.v + (e.clientX - start.x) * 100 / free);
+        });
+        const end = e => {
+            if (!start || e.pointerId !== start.id) return;
+            start = null;
+            headerLogo.classList.remove('logo-dragging');
+            saveStyleField('logoPosX', +(logoPosInp?.value ?? 50));
+        };
+        headerLogo.addEventListener('pointerup', end);
+        headerLogo.addEventListener('pointercancel', end);
     }
 
     // ── Encabezado del menú ───────────────────────────────────
@@ -2521,10 +2873,51 @@ function initBgImageControls() {
             if (thumb)  thumb.style.backgroundImage = '';
             if (remove) remove.style.display = 'none';
             showExtras(false);
-            if (key === 'menuBg') { Object.assign(editorMenuBg, { image: '', blur: 0, opacity: 0 }); applyEditorMenuBg(); }
+            if (key === 'menuBg') {
+                Object.assign(editorMenuBg, { image: '', blur: 0, opacity: 0, posX: 50, posY: 50, zoom: 100 });
+                applyEditorMenuBg(); syncMenuBgFrameControls();
+                restRef().collection('config').doc('styles').set({ menuBgPosX: 50, menuBgPosY: 50, menuBgZoom: 100 }, { merge: true }).catch(() => {});
+            }
             else applyEditorPageBg('');
         });
     });
+
+    // Encuadre del fondo del menú: acercar/alejar y mover (se ve en vivo, se guarda al soltar)
+    const saveFrame = () => restRef().collection('config').doc('styles').set(
+        { menuBgPosX: editorMenuBg.posX, menuBgPosY: editorMenuBg.posY, menuBgZoom: editorMenuBg.zoom }, { merge: true }
+    ).catch(err => console.error('Error guardando el encuadre del fondo:', err));
+    const frameInputs = { menuBgZoom: v => { editorMenuBg.zoom = v; }, menuBgPosX: v => { editorMenuBg.posX = 100 - v; }, menuBgPosY: v => { editorMenuBg.posY = v; } };
+    Object.entries(frameInputs).forEach(([id, apply]) => {
+        const el = document.getElementById(id);
+        el?.addEventListener('input', () => { apply(+el.value); applyEditorMenuBg(); syncMenuBgFrameControls(); });
+        el?.addEventListener('change', saveFrame);
+    });
+    document.getElementById('menuBgFrameReset')?.addEventListener('click', () => {
+        Object.assign(editorMenuBg, { posX: 50, posY: 50, zoom: 100 });
+        applyEditorMenuBg(); syncMenuBgFrameControls(); saveFrame();
+    });
+    const thumbEl = document.getElementById('menuBgThumb');
+    if (thumbEl && !isReadonly) {
+        let start = null;
+        thumbEl.title = 'Arrastrá para mover la imagen de fondo';
+        thumbEl.addEventListener('pointerdown', e => {
+            if (!editorMenuBg.image || e.button !== 0) return;
+            e.preventDefault();
+            start = { x: e.clientX, y: e.clientY, px: editorMenuBg.posX, py: editorMenuBg.posY, id: e.pointerId };
+            thumbEl.setPointerCapture(e.pointerId);
+            thumbEl.classList.add('dragging');
+        });
+        thumbEl.addEventListener('pointermove', e => {
+            if (!start || e.pointerId !== start.id) return;
+            const k = 100 / Math.max(20, thumbEl.clientWidth);   // arrastrar todo el ancho = recorrer de punta a punta
+            editorMenuBg.posX = Math.round(Math.max(0, Math.min(100, start.px - (e.clientX - start.x) * k)));
+            editorMenuBg.posY = Math.round(Math.max(0, Math.min(100, start.py - (e.clientY - start.y) * k)));
+            applyEditorMenuBg(); syncMenuBgFrameControls();
+        });
+        const end = e => { if (!start || e.pointerId !== start.id) return; start = null; thumbEl.classList.remove('dragging'); saveFrame(); };
+        thumbEl.addEventListener('pointerup', end);
+        thumbEl.addEventListener('pointercancel', end);
+    }
 
     // Blur slider (menuBg only)
     const blurSlider = document.getElementById('menuBgBlur');

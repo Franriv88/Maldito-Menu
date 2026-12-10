@@ -726,3 +726,37 @@ body.ordering-closed .to-banner { text-align: center; line-height: 1.45; padding
 .mg-phelp { color: var(--to-accent, var(--title-color, #7C6C5C)); }
 .mg-phelp svg { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .mg-panel { transition: none; } }
+
+/* ── Logo del encabezado: posición horizontal (styles.logoPosX → --logo-pos, 50% = centro) ── */
+#restaurant-header img, #adminLogoPreview {
+    position: relative; display: block;
+    left: var(--logo-pos, 50%); transform: translateX(calc(-1 * var(--logo-pos, 50%)));
+}
+
+/* ── Imagen de fondo del menú: al alejarla (zoom < 100 %) se ve el color de fondo alrededor ── */
+.menu-bg-wrap { background-color: var(--primary-color); overflow: hidden; }
+
+/* ── Sección "Solo texto": sin imagen, los productos a todo el ancho ── */
+.menu-section.mode-text-only .menu-image { display: none; }
+.menu-section.mode-text-only .menu-content { flex: 1 1 100%; }
+
+/* ── Hoja en 2 columnas (config/images.columns = 2): cada columna con sus secciones ── */
+.menu-cols.cols-2 { display: flex; align-items: stretch; gap: 14px; padding: 0 14px 14px; }
+.menu-cols.cols-2 > .menu-col { flex: 1 1 0; min-width: 0; }
+/* Fondo propio de la columna (colStyle[i].bg): las secciones de adentro lo toman de --primary-color */
+.menu-col.col-colored { background: var(--primary-color); padding-bottom: .6rem; }
+/* las secciones no pintan su propio rectángulo (si no, tapan la curva del arco) */
+.menu-col.col-colored .menu-section { background: transparent !important; }
+/* Borde de arriba en arco (medio círculo del ancho de la columna); el primer título queda debajo de la curva */
+.menu-col.col-arch { border-radius: 9999px 9999px 0 0; padding-top: 16%; }
+.menu-col.col-colored .menu-content h2 { border-bottom-color: color-mix(in srgb, var(--title-color) 30%, transparent); }
+@media (max-width: 640px) {
+    .menu-cols.cols-2 { flex-direction: column; gap: 12px; padding: 0 10px 10px; }
+    .menu-col.col-arch { padding-top: 30%; }
+}
+
+/* ── Notas sueltas entre los productos (producto con nota: true, ej. «*Todos los cafés pueden ser fríos») ── */
+.menu-note {
+    margin: .45rem 0 .8rem; text-align: center; font-style: italic; line-height: 1.3;
+    font-size: calc(var(--base-font-size, 14px) * .82); color: var(--text-color); opacity: .85;
+}

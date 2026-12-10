@@ -17,9 +17,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="./Css/menu-styles.css?v=33">
+    <link rel="stylesheet" href="./Css/menu-styles.css?v=34">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=32">
+    <link rel="stylesheet" href="styles.css?v=33">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -67,6 +67,20 @@
                 <button type="button" class="sb-close" id="sbCloseBtn" aria-label="Cerrar"><i data-lucide="x" style="width:18px;height:18px"></i></button>
             </div>
 
+            <!-- ── Importar un menú desde PDF ── -->
+            <details class="sb-group" data-group="import">
+                <summary><i data-lucide="file-up" style="width:17px;height:17px"></i>
+                    <span class="sb-group-title"><b>Importar desde PDF</b><small>Copiá un menú que ya tenés diseñado</small></span>
+                    <i data-lucide="chevron-down" class="sb-chev" style="width:16px;height:16px"></i></summary>
+                <div class="sb-group-body">
+                    <div class="sidebar-section">
+                        <p class="ctrl-help" style="margin-top:0">Subí el PDF de tu carta (el que mandás a imprimir) y el sistema copia las secciones, los productos con sus precios y descripciones, las columnas, los colores, las tipografías más parecidas y el logo. Después podés ajustar todo a mano.</p>
+                        <button type="button" id="pdfImportBtn" class="btn-bg-upload pdf-import-btn"><i data-lucide="file-up" style="width:14px;height:14px"></i> Elegir PDF</button>
+                        <button type="button" id="pdfUndoBtn" class="notice-clear pdf-undo-btn" hidden><i data-lucide="undo-2" style="width:13px;height:13px"></i> Volver al menú anterior a la importación</button>
+                    </div>
+                </div>
+            </details>
+
             <!-- ── 1. Encabezado ── -->
             <details class="sb-group" data-group="header">
                 <summary><i data-lucide="heading" style="width:17px;height:17px"></i>
@@ -101,6 +115,11 @@
                                     <label class="ctrl-label">Opacidad <span id="cfg-logoOpacityVal" class="ctrl-value">100%</span></label>
                                     <input type="range" id="cfg-logoOpacity" min="10" max="100" value="100" class="ctrl-slider">
                                 </div>
+                            </div>
+                            <div class="size-ctrl logo-pos-ctrl">
+                                <label class="ctrl-label" for="cfg-logoPosX">Posición <span id="cfg-logoPosXVal" class="ctrl-value">Centro</span></label>
+                                <span class="range-ends"><small>Izquierda</small><input type="range" id="cfg-logoPosX" min="0" max="100" value="50" class="ctrl-slider"><small>Derecha</small></span>
+                                <p class="ctrl-help">Movelo a la izquierda o a la derecha. También podés arrastrar el logo directamente en el menú.</p>
                             </div>
                             <button class="btn-remove-bg-now" id="logoRemoveBgNowBtn" style="display:none"><i data-lucide="sparkles" class="icon" style="width:12px;height:12px;stroke-width:1.75"></i> Quitar fondo</button>
                             <button class="btn-remove-asset" id="logoRemoveBtn" style="display:none"><i data-lucide="x" class="icon" style="width:12px;height:12px;stroke-width:2"></i> Quitar logo</button>
@@ -185,6 +204,21 @@
                         </div>
                         <input type="file" id="menuBgFile" accept="image/*" style="display:none">
                         <div id="menuBgExtras" style="display:none;margin-top:8px">
+                            <div class="bgframe-box">
+                                <div class="bgframe-row">
+                                    <span class="ctrl-label-inline">Acercar / alejar</span>
+                                    <span id="menuBgZoomVal" class="bgframe-val">100%</span>
+                                </div>
+                                <span class="range-ends"><small>Alejar</small><input type="range" id="menuBgZoom" min="50" max="300" value="100" class="ctrl-slider"><small>Acercar</small></span>
+                                <div class="bgframe-row"><span class="ctrl-label-inline">Mover a los costados</span></div>
+                                <span class="range-ends"><small>Izquierda</small><input type="range" id="menuBgPosX" min="0" max="100" value="50" class="ctrl-slider"><small>Derecha</small></span>
+                                <div class="bgframe-row"><span class="ctrl-label-inline">Mover arriba o abajo</span></div>
+                                <span class="range-ends"><small>Bajar</small><input type="range" id="menuBgPosY" min="0" max="100" value="50" class="ctrl-slider"><small>Subir</small></span>
+                                <div class="bgframe-row">
+                                    <span class="ctrl-help" style="margin:0">También podés arrastrar la miniatura para moverla.</span>
+                                    <button type="button" id="menuBgFrameReset" class="notice-clear" title="Volver al tamaño y la posición originales">Restablecer</button>
+                                </div>
+                            </div>
                             <div class="ctrl-row" style="gap:6px;align-items:center">
                                 <span class="ctrl-label-inline" style="flex-shrink:0" title="Desenfoque">Desenfoque</span>
                                 <input type="range" id="menuBgBlur" min="0" max="20" value="0" class="ctrl-slider">
@@ -211,6 +245,58 @@
                         </div>
                         <input type="file" id="pageBgFile" accept="image/*" style="display:none">
                         <p class="ctrl-help">Para los costados del menú, en computadoras y tablets.</p>
+                    </div>
+                </div>
+            </details>
+
+            <!-- ── Columnas de la hoja ── -->
+            <details class="sb-group" data-group="columns">
+                <summary><i data-lucide="columns-2" style="width:17px;height:17px"></i>
+                    <span class="sb-group-title"><b>Columnas de la hoja</b><small id="sbSumColumns"></small></span>
+                    <i data-lucide="chevron-down" class="sb-chev" style="width:16px;height:16px"></i></summary>
+                <div class="sb-group-body">
+                    <div class="sidebar-section">
+                        <label class="ctrl-label">El menú va en</label>
+                        <div class="seg-control" id="columnsCtrl">
+                            <button class="seg-btn active" data-value="1">1 columna</button>
+                            <button class="seg-btn" data-value="2">2 columnas</button>
+                        </div>
+                        <p class="ctrl-help">Con 2 columnas, cada una tiene sus propias secciones y productos. <b>Para mover una sección</b>, mantenela presionada (o agarrala de <b>⠿</b>) y arrastrala: arriba, abajo o a la otra columna. En el celular las columnas se muestran una debajo de la otra.</p>
+                    </div>
+                    <div id="colStyleBox" hidden>
+                        <div class="sidebar-section col-style" data-col="0">
+                            <label class="ctrl-label">Columna izquierda</label>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="bg"><span>Fondo propio</span></label>
+                                <input type="color" class="ctrl-color" data-k="bg" value="#4f6b58">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="titleColor"><span>Color de títulos</span></label>
+                                <input type="color" class="ctrl-color" data-k="titleColor" value="#ffffff">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="textColor"><span>Color de productos</span></label>
+                                <input type="color" class="ctrl-color" data-k="textColor" value="#ffffff">
+                            </div>
+                            <label class="bg-remove-toggle"><input type="checkbox" data-k="arch"><span>Borde de arriba en arco (con fondo propio)</span></label>
+                        </div>
+                        <div class="sidebar-section col-style" data-col="1">
+                            <label class="ctrl-label">Columna derecha</label>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="bg"><span>Fondo propio</span></label>
+                                <input type="color" class="ctrl-color" data-k="bg" value="#4f6b58">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="titleColor"><span>Color de títulos</span></label>
+                                <input type="color" class="ctrl-color" data-k="titleColor" value="#ffffff">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="textColor"><span>Color de productos</span></label>
+                                <input type="color" class="ctrl-color" data-k="textColor" value="#ffffff">
+                            </div>
+                            <label class="bg-remove-toggle"><input type="checkbox" data-k="arch"><span>Borde de arriba en arco (con fondo propio)</span></label>
+                        </div>
+                        <p class="ctrl-help" style="padding:0 2px">Sin marcar, la columna usa los colores generales de «Colores y fondos».</p>
                     </div>
                 </div>
             </details>
@@ -307,7 +393,9 @@
     <script src="./Js/fonts.js?v=2"></script>
     <script src="./Js/guide-steps.js?v=2"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="script.js?v=45"></script>
+    <script src="script.js?v=46"></script>
+    <script src="./Js/pdf-menu-parser.js?v=1"></script>
+    <script src="./Js/pdf-import.js?v=1"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
 </body>
 </html>
