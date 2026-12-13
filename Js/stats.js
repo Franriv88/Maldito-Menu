@@ -94,7 +94,7 @@
                     <table class="st-table"><thead><tr><th>Local</th><th>Ventas</th><th>Pedidos</th><th>Promedio</th></tr></thead><tbody>
                     ${locals.map(r => `<tr><td>${esc(r.nombre)}${bar(r.t, maxT)}</td><td>${money(r.t)}</td><td>${num(r.n)}</td><td>${r.n ? money(r.t / r.n) : '–'}</td></tr>`).join('')}
                     </tbody></table></section>` : ''}
-                <section class="st-card"><h3>Lo más pedido</h3><p class="st-sub">Unidades vendidas</p>
+                <section class="st-card"><h3>Lo más pedido${d.items.length >= 10 ? ' (Top 10)' : ''}</h3><p class="st-sub">${d.items.length > 10 ? 'Los 10 productos con más unidades vendidas' : 'Unidades vendidas'}</p>
                     <table class="st-table"><thead><tr><th>Producto</th><th>Unidades</th><th>Ventas</th></tr></thead><tbody>
                     ${top.map(x => `<tr><td>${esc(x.n)}${bar(x.q, maxQ)}</td><td>${num(x.q)}</td><td>${money(x.t)}</td></tr>`).join('')}
                     </tbody></table></section>

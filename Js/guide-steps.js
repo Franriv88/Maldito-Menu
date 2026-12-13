@@ -1,6 +1,6 @@
 // Pasos del instructivo (Js/guide.js). Las imágenes están en img/guide/{id}-{n}-{dark|light}.webp
 // (capturas reales de la app). Si cambia algo de la pantalla, actualizar el texto y la captura.
-const GUIDE_IMG_VERSION = 4;
+const GUIDE_IMG_VERSION = 5;
 
 const GUIDE_STEPS = {
     editor: () => [
@@ -93,12 +93,18 @@ const GUIDE_STEPS = {
                    <p>Cada cambio se ve al instante a la izquierda y <b>se guarda solo</b>.</p>`,
         },
         {
-            img: 'img/guide/editor-8',
-            title: 'Precios, idiomas y pie del menú',
+            img: 'img/guide/editor-prices',
+            title: 'Precios e idiomas',
             html: `<ul>
-                     <li><b>Precios e idiomas</b>: publicá el menú sin precios si querés, y elegí en qué idiomas se puede ver. Escribís en español y se traduce solo.</li>
-                     <li><b>Pie del menú</b>: un aviso, la dirección del local y tus redes sociales (Instagram, WhatsApp y más).</li>
-                   </ul>
+                     <li><b>Cambiar todos los precios</b>: subilos o bajalos juntos, por porcentaje (%) o por un monto fijo ($). Los precios nuevos quedan marcados en verde: revisalos y tocá <b>Guardar menú</b> para publicarlos. Antes de guardar los podés deshacer. Según tu plan.</li>
+                     <li><b>Publicar el menú sin precios</b>: tus clientes ven los productos, pero no cuánto cuestan.</li>
+                     <li><b>Idiomas del menú</b>: marcá en cuáles se puede ver. Escribís en español y se traduce solo.</li>
+                   </ul>`,
+        },
+        {
+            img: 'img/guide/editor-8',
+            title: 'Pie del menú',
+            html: `<p>Un <b>aviso</b>, la <b>dirección</b> del local y tus <b>redes sociales</b> (Instagram, WhatsApp y más).</p>
                    <p>Cada grupo muestra un resumen cuando está cerrado, así ves de un vistazo cómo quedó.</p>`,
         },
         {

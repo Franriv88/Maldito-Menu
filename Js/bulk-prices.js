@@ -13,15 +13,18 @@
         return dir > 0 ? Math.max(next, price) : Math.min(next, price);   // el redondeo nunca va para el otro lado
     }
 
+    const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const QUICK = { percent: [5, 10, 15, 20], amount: [500, 1000, 1500, 2000] };   // valores de un toque
+
     let undo = null;   // [{ input, before, after }] del último cambio
 
     function init() {
         const box = $('bulkPrices');
         if (!box) return;
-        const seg = id => $(id).querySelector('.seg-btn.active').dataset.value;
+        const seg = id => $(id).querySelector('button.active').dataset.value;
         const opts = () => ({
             dir: seg('bpDir') === 'down' ? -1 : 1, unit: seg('bpUnit'),
-            value: parseFloat($('bpValue').value) || 0, step: Number($('bpRound').value) || 1,
+            value: parseFloat($('bpValue').value) || 0, step: Number(seg('bpRound')),
         });
         // Productos con precio cargado (los vacíos, los de $0 y las notas no cambian)
         const items = () => [...document.querySelectorAll('#admin-menu-container .admin-item')]
@@ -33,6 +36,7 @@
         function check() {
             const o = opts(), list = items(), msg = $('bpPreview'), btn = $('bpApply');
             $('bpRoundRow').hidden = o.unit !== 'percent';
+            $('bpQuick').innerHTML = QUICK[o.unit].map(v => `<button type="button" data-v="${v}" class="${v === o.value ? 'active' : ''}" aria-pressed="${v === o.value}">${o.unit === 'percent' ? `${v}%` : money(v)}</button>`).join('');
             btn.textContent = o.dir > 0 ? 'Subir todos los precios' : 'Bajar todos los precios';
             const changes = list.map(x => ({ ...x, next: newPrice(x.price, o) }));
             const bad = changes.filter(x => x.next <= 0);
@@ -43,7 +47,8 @@
             else if (bad.length) msg.textContent = `No se puede: ${bad.length === 1 ? `«${bad[0].item.querySelector('.input-product').value.trim()}» quedaría` : `${bad.length} productos quedarían`} en $0 o menos.`;
             else {
                 const ex = changes[0];
-                msg.textContent = `Ej.: ${ex.item.querySelector('.input-product').value.trim()}, de ${money(ex.price)} a ${money(ex.next)}. Cambia ${list.length === 1 ? '1 producto' : `${list.length} productos`}.`;
+                msg.innerHTML = `<span class="pl-ex"><span>${esc(ex.item.querySelector('.input-product').value.trim())}</span><s>${money(ex.price)}</s><b>${money(ex.next)}</b></span>`
+                    + `<small>Ejemplo. Cambia ${list.length === 1 ? '1 producto' : `${list.length} productos`}.</small>`;
             }
             return btn.disabled ? null : changes;
         }
@@ -63,15 +68,22 @@
         }
 
         const clear = () => { $('bpDone').hidden = true; undo?.forEach(u => u.input.classList.remove('price-changed')); undo = null; };
-        ['bpDir', 'bpUnit'].forEach(id => $(id).addEventListener('click', e => {
-            const b = e.target.closest('.seg-btn');
-            if (!b) return;
-            $(id).querySelectorAll('.seg-btn').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+        ['bpDir', 'bpUnit', 'bpRound'].forEach(id => $(id).addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b || b.classList.contains('active')) return;
+            $(id).querySelectorAll('button').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+            if (id === 'bpUnit') $('bpValue').value = '';   // 1500 pesos no son 1500 %
             check();
         }));
+        $('bpQuick').addEventListener('click', e => {
+            const v = e.target.closest('button')?.dataset.v;
+            if (!v) return;
+            $('bpValue').value = v;
+            check();
+            $('bpQuick').querySelector(`[data-v="${v}"]`).focus();   // check() vuelve a dibujar los botones
+        });
         $('bpValue').addEventListener('input', check);
         $('bpValue').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearAndApply(); } });
-        $('bpRound').addEventListener('change', check);
         const clearAndApply = () => { if (check()) { clear(); apply(); } };
         $('bpApply').addEventListener('click', clearAndApply);
         $('bpUndo').addEventListener('click', () => {

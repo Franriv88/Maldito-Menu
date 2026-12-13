@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="./Css/menu-styles.css?v=35">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=36">
+    <link rel="stylesheet" href="styles.css?v=37">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -308,50 +308,56 @@
                 <summary><i data-lucide="sliders-horizontal" style="width:17px;height:17px"></i>
                     <span class="sb-group-title"><b>Precios e idiomas</b><small id="sbSumOptions"></small></span>
                     <i data-lucide="chevron-down" class="sb-chev" style="width:16px;height:16px"></i></summary>
-                <div class="sb-group-body">
+                <div class="sb-group-body pl">
                     <div class="sidebar-section">
-                        <label class="ctrl-label">Precios</label>
-                        <label class="bg-remove-toggle">
-                            <input type="checkbox" id="cfg-hidePrices">
-                            <span>Publicar el menú sin precios</span>
+                        <label class="pl-switch-row">
+                            <span><b>Publicar el menú sin precios</b><small>Tus clientes ven los productos, pero no cuánto cuestan.</small></span>
+                            <input type="checkbox" id="cfg-hidePrices" class="pl-switch" role="switch">
                         </label>
                     </div>
                     <!-- Subir o bajar todos los precios (Js/bulk-prices.js; beneficio bulk_prices) -->
                     <div class="sidebar-section feature-gated-section" id="bulkPrices">
-                        <label class="ctrl-label">Cambiar todos los precios <span class="plan-lock-badge" id="bulkPricesBadge"></span></label>
-                        <div class="seg-control" id="bpDir" role="group" aria-label="Subir o bajar">
-                            <button type="button" class="seg-btn active" data-value="up" aria-pressed="true">Subir</button>
-                            <button type="button" class="seg-btn" data-value="down" aria-pressed="false">Bajar</button>
-                        </div>
-                        <div class="bp-row">
-                            <input type="number" id="bpValue" class="ctrl-input-text" min="0" step="any" inputmode="decimal" placeholder="Ej.: 10" aria-label="Cuánto">
-                            <div class="seg-control" id="bpUnit" role="group" aria-label="En porcentaje o en pesos">
-                                <button type="button" class="seg-btn active" data-value="percent" aria-pressed="true" title="Porcentaje">%</button>
-                                <button type="button" class="seg-btn" data-value="amount" aria-pressed="false" title="Monto fijo en pesos">$</button>
+                        <div class="pl-title">Cambiar todos los precios <span class="plan-lock-badge" id="bulkPricesBadge"></span></div>
+                        <div class="pl-line">
+                            <div class="pl-seg" id="bpDir" role="group" aria-label="Subir o bajar">
+                                <button type="button" class="active" data-value="up" aria-pressed="true"><i data-lucide="trending-up"></i>Subir</button>
+                                <button type="button" data-value="down" aria-pressed="false"><i data-lucide="trending-down"></i>Bajar</button>
+                            </div>
+                            <div class="pl-amount">
+                                <input type="number" id="bpValue" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="Cuánto">
+                                <div class="pl-seg" id="bpUnit" role="group" aria-label="En porcentaje o en pesos">
+                                    <button type="button" class="active" data-value="percent" aria-pressed="true" title="Porcentaje" aria-label="Porcentaje">%</button>
+                                    <button type="button" data-value="amount" aria-pressed="false" title="Monto fijo en pesos" aria-label="Monto fijo en pesos">$</button>
+                                </div>
                             </div>
                         </div>
-                        <label class="bp-round" id="bpRoundRow">Redondear
-                            <select id="bpRound" class="ctrl-input-text">
-                                <option value="1">Sin redondear</option>
-                                <option value="10">A $10</option>
-                                <option value="50">A $50</option>
-                                <option value="100">A $100</option>
-                                <option value="500">A $500</option>
-                            </select></label>
-                        <p class="ctrl-help bp-preview" id="bpPreview" aria-live="polite"></p>
-                        <button type="button" id="bpApply" class="btn-bg-upload bp-apply" disabled>Subir todos los precios</button>
+                        <div class="pl-quick" id="bpQuick" role="group" aria-label="Valores rápidos"></div>
+                        <div class="pl-round" id="bpRoundRow">
+                            <span id="bpRoundLabel">Redondear a</span>
+                            <div class="pl-seg" id="bpRound" role="group" aria-labelledby="bpRoundLabel">
+                                <button type="button" class="active" data-value="1" aria-pressed="true">No</button>
+                                <button type="button" data-value="10" aria-pressed="false">$10</button>
+                                <button type="button" data-value="50" aria-pressed="false">$50</button>
+                                <button type="button" data-value="100" aria-pressed="false">$100</button>
+                                <button type="button" data-value="500" aria-pressed="false">$500</button>
+                            </div>
+                        </div>
+                        <div class="pl-preview" id="bpPreview" aria-live="polite"></div>
+                        <button type="button" id="bpApply" class="pl-apply" disabled>Subir todos los precios</button>
                         <div class="bp-done" id="bpDone" role="status" hidden>
                             <p id="bpDoneText"></p>
-                            <button type="button" class="notice-clear" id="bpUndo"><i data-lucide="undo-2" style="width:13px;height:13px"></i> Deshacer</button>
+                            <button type="button" class="pl-undo" id="bpUndo"><i data-lucide="undo-2"></i>Deshacer</button>
                         </div>
                     </div>
                     <div class="sidebar-section">
-                        <label class="ctrl-label">Idiomas del menú</label>
-                        <label class="bg-remove-toggle"><input type="checkbox" checked disabled><span>Español (el que escribís)</span></label>
-                        <label class="bg-remove-toggle"><input type="checkbox" class="cfg-menuLang" value="en"><span>Inglés</span></label>
-                        <label class="bg-remove-toggle"><input type="checkbox" class="cfg-menuLang" value="de"><span>Alemán</span></label>
-                        <label class="bg-remove-toggle"><input type="checkbox" class="cfg-menuLang" value="fr"><span>Francés</span></label>
-                        <p class="ctrl-help">Escribí el menú en español: se traduce solo a los idiomas que marques. Tus clientes eligen el idioma en la ventana de bienvenida del menú.</p>
+                        <div class="pl-title">Idiomas del menú</div>
+                        <div class="pl-chips">
+                            <label class="pl-chip fixed" title="Es el idioma en el que escribís el menú"><input type="checkbox" checked disabled><span class="pl-code">ES</span>Español<i data-lucide="lock" class="pl-tick"></i></label>
+                            <label class="pl-chip"><input type="checkbox" class="cfg-menuLang" value="en"><span class="pl-code">EN</span>Inglés<i data-lucide="check" class="pl-tick"></i></label>
+                            <label class="pl-chip"><input type="checkbox" class="cfg-menuLang" value="de"><span class="pl-code">DE</span>Alemán<i data-lucide="check" class="pl-tick"></i></label>
+                            <label class="pl-chip"><input type="checkbox" class="cfg-menuLang" value="fr"><span class="pl-code">FR</span>Francés<i data-lucide="check" class="pl-tick"></i></label>
+                        </div>
+                        <p class="ctrl-help">Escribís en español y se traduce solo a los idiomas que marques. Tus clientes eligen el idioma al entrar al menú.</p>
                     </div>
                 </div>
             </details>
@@ -422,10 +428,10 @@
     <script src="./Js/benefits-config.js?v=6"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="./Js/fonts.js?v=2"></script>
-    <script src="./Js/guide-steps.js?v=4"></script>
+    <script src="./Js/guide-steps.js?v=5"></script>
     <script src="./Js/guide.js?v=1"></script>
     <script src="script.js?v=48"></script>
-    <script src="./Js/bulk-prices.js?v=1"></script>
+    <script src="./Js/bulk-prices.js?v=2"></script>
     <script src="./Js/pdf-menu-parser.js?v=1"></script>
     <script src="./Js/pdf-import.js?v=2"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
