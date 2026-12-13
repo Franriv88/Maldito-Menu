@@ -1,6 +1,6 @@
 // Pasos del instructivo (Js/guide.js). Las imágenes están en img/guide/{id}-{n}-{dark|light}.webp
 // (capturas reales de la app). Si cambia algo de la pantalla, actualizar el texto y la captura.
-const GUIDE_IMG_VERSION = 5;
+const GUIDE_IMG_VERSION = 6;
 
 const GUIDE_STEPS = {
     editor: () => [
