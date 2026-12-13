@@ -646,7 +646,7 @@
         } catch (err) {
             console.error('No se pudo importar:', err);
             state.busy = false;
-            body().innerHTML = `<p class="pim-error">${licon('alert-triangle', 15)} No se pudo terminar la importación (${esc(err.message || 'error')}). Si quedó a medias, usá «Volver al menú anterior a la importación».</p>`;
+            body().innerHTML = `<p class="pim-error">${licon('alert-triangle', 15)} No se pudo terminar la importación (${esc(err.message || 'error')}). Si quedó a medias, usá «Volver al menú anterior».</p>`;
             foot().innerHTML = `<button type="button" class="pim-btn" data-act="close">Cerrar</button>`;
             foot().querySelector('[data-act=close]').addEventListener('click', () => location.reload());
         }
@@ -659,10 +659,11 @@
         if (!snap.exists) return;
         const b = snap.data();
         const when = new Date(b.at).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+        // La copia la hace esta importación o «Copiar a mis locales» (functions/chains.js, source: 'copy', con las imágenes)
         const ok = await confirmModal({
             title: 'Volver al menú anterior',
-            html: `<p>Se va a restaurar el menú como estaba antes de importar el PDF (${esc(when)}): secciones, productos, diseño y pie.</p>
-                   <p class="cm-hint">Lo que cambiaste después de importar se pierde.${b.partial ? ' Las imágenes de fondo no se pudieron guardar en la copia: si tenías, volvé a subirlas.' : ''}</p>`,
+            html: `<p>Se va a restaurar el menú como estaba antes de ${b.source === 'copy' ? 'copiarle el de otro local' : 'importar el PDF'} (${esc(when)}): secciones, productos, diseño y pie.</p>
+                   <p class="cm-hint">Lo que cambiaste después se pierde.${b.partial ? ' Las imágenes de fondo no se pudieron guardar en la copia: si tenías, volvé a subirlas.' : ''}</p>`,
             confirmText: 'Restaurar',
         });
         if (!ok) return;
@@ -677,12 +678,19 @@
             await ref.collection('config').doc('styles').set(b.styles || {}, { merge: !!b.partial });
             await ref.collection('config').doc('footer').set(b.footer || {});
             await ref.collection('config').doc('categoryTitles').set(b.categoryTitles || {});
+            if (b.imageData) {
+                const now = (await ref.collection('imageData').get()).docs;
+                await commitInBatches([
+                    ...(b.partial ? [] : now.filter(d => !b.imageData[d.id]).map(d => x => x.delete(d.ref))),
+                    ...Object.entries(b.imageData).filter(([, src]) => src).map(([k, src]) => x => x.set(ref.collection('imageData').doc(k), { src })),
+                ]);
+            }
             await ref.collection('config').doc('importBackup').delete();
             location.reload();
         } catch (err) {
             console.error('No se pudo restaurar:', err);
             alert('No se pudo restaurar el menú anterior. Intentá de nuevo.');
-            if (btn) { btn.disabled = false; btn.textContent = 'Volver al menú anterior a la importación'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Volver al menú anterior'; }
         }
     }
 

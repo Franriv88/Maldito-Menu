@@ -1,0 +1,47 @@
+/* stats.css — Estadísticas de ventas (estadisticas.html). Un solo color para todas las barras: miden cantidad, no identidad */
+:root { --st-bar: #b39b72; --st-track: rgba(200,184,154,.09); --st-ink: #ede4d8; --st-muted: rgba(221,208,187,.68); --st-line: rgba(200,184,154,.16); --st-card: #1a1a1a; }
+body.light { --st-bar: #8a6d45; --st-track: rgba(100,80,50,.08); --st-ink: #2a1f14; --st-muted: rgba(60,42,20,.7); --st-line: rgba(100,80,50,.18); --st-card: #fffdf9; }
+.st-main .dash-header { margin-bottom: 1.1rem; }
+.dash-topbar .btn-support { text-decoration: none; }
+.st-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 1.2rem; }
+.st-filters .sa-select { margin: 0; width: auto; max-width: 260px; }
+.st-seg { display: inline-flex; border: 1px solid var(--st-line); border-radius: 8px; overflow: hidden; }
+.st-seg button { padding: 8px 14px; border: none; background: none; color: var(--st-muted); font: inherit; font-size: .84rem; cursor: pointer; }
+.st-seg button + button { border-left: 1px solid var(--st-line); }
+.st-seg button[aria-pressed=true] { background: var(--st-track); color: var(--st-ink); font-weight: 600; }
+.st-range { font-size: .8rem; color: var(--st-muted); }
+#stBody.loading { opacity: .5; transition: opacity .2s; }
+.st-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+.st-card { background: var(--st-card); border: 1px solid var(--st-line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+.st-kpi span { display: block; font-size: .78rem; color: var(--st-muted); }
+.st-kpi strong { display: block; margin: 4px 0; font-size: 1.7rem; font-weight: 600; line-height: 1.15; color: var(--st-ink); }
+.st-kpi small { display: flex; align-items: center; gap: 4px; font-size: .76rem; color: var(--st-muted); }
+.st-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.st-card.wide { grid-column: 1 / -1; }
+.st-card h3 { margin: 0 0 2px; font-size: .95rem; color: var(--st-ink); }
+.st-card .st-sub { margin: 0 0 14px; font-size: .78rem; color: var(--st-muted); }
+.st-table { width: 100%; border-collapse: collapse; font-size: .82rem; color: var(--st-ink); font-variant-numeric: tabular-nums; }
+.st-table th { padding: 0 0 6px 12px; text-align: right; font-weight: 500; font-size: .72rem; color: var(--st-muted); white-space: nowrap; }
+.st-table td { padding: 6px 0 6px 12px; text-align: right; white-space: nowrap; border-top: 1px solid var(--st-line); }
+.st-table th:first-child, .st-table td:first-child { padding-left: 0; text-align: left; white-space: normal; width: 60%; overflow-wrap: anywhere; }
+.st-bar { display: block; height: 8px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--st-track); }
+.st-bar i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--st-bar); }
+.st-hours { display: flex; align-items: flex-end; gap: 2px; height: 150px; border-bottom: 1px solid var(--st-line); }
+.st-hours button { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: none; background: none; cursor: default; }
+.st-hours i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--st-bar); }
+.st-hours button:hover, .st-hours button:focus-visible { background: var(--st-track); outline: none; }
+.st-axis { display: flex; gap: 2px; margin-top: 5px; font-size: .7rem; color: var(--st-muted); }
+.st-axis span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
+.st-tip { position: fixed; z-index: 300; padding: 6px 10px; border-radius: 7px; pointer-events: none; transform: translate(-50%, calc(-100% - 8px));
+    background: #2a2621; color: #ede4d8; font-size: .76rem; box-shadow: 0 4px 14px rgba(0,0,0,.35); white-space: nowrap; }
+.st-note { margin: 16px 0 0; font-size: .76rem; line-height: 1.55; color: var(--st-muted); }
+.st-msg { padding: 2.5rem 1.5rem; text-align: center; }
+.st-msg h3 { font-size: 1.05rem; }
+.st-msg p { max-width: 440px; margin: 8px auto 16px; font-size: .86rem; line-height: 1.6; color: var(--st-muted); }
+@media (max-width: 680px) {
+    .st-grid { grid-template-columns: 1fr; }
+    .st-kpis { grid-template-columns: 1fr 1fr; }
+    .st-kpi:first-child { grid-column: 1 / -1; }
+    .st-kpi strong { font-size: 1.4rem; }
+    .st-filters .sa-select { max-width: 100%; flex: 1 1 100%; }
+}

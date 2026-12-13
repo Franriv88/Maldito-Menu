@@ -8,7 +8,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="stylesheet" href="./Css/auth.css?v=6">
+    <link rel="stylesheet" href="./Css/auth.css?v=7">
 </head>
 <body>
 
@@ -27,9 +27,14 @@
     <!-- Main -->
     <main class="dash-main">
         <div class="plan-banner" id="planBanner" hidden></div>
+        <div class="limit-note" id="limitNote" hidden></div>
         <div class="dash-header">
             <h2>Mis restaurantes</h2>
-            <button class="btn-new" id="newRestBtn">+ Nuevo restaurante</button>
+            <div class="dash-tools">
+                <button type="button" class="btn-tool" id="copyMenuBtn" hidden><i data-lucide="copy" style="width:14px;height:14px;stroke-width:1.75"></i> Copiar menú entre locales</button>
+                <a class="btn-tool" id="statsLink" href="estadisticas.html" hidden><i data-lucide="bar-chart-3" style="width:14px;height:14px;stroke-width:1.75"></i> Estadísticas</a>
+                <button class="btn-new" id="newRestBtn">+ Nuevo restaurante</button>
+            </div>
         </div>
         <div class="restaurants-grid" id="restaurantsGrid">
             <p class="empty-state">Cargando...</p>
@@ -48,6 +53,19 @@
         </div>
     </div>
 
+    <!-- Modal: elegir qué restaurantes quedan editables / copiar menú entre locales (Js/chains.js) -->
+    <div class="modal-overlay" id="chainsModal">
+        <div class="modal-box chains-box" role="dialog" aria-modal="true" aria-labelledby="chainsTitle">
+            <h3 id="chainsTitle"></h3>
+            <div id="chainsBody"></div>
+            <p class="chains-error" id="chainsError" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn-cancel" id="chainsCancel">Cancelar</button>
+                <button type="button" class="btn-confirm" id="chainsOk"></button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Soporte -->
     <div class="modal-overlay" id="supportModal">
         <div class="modal-box support-box">
@@ -62,6 +80,7 @@
                 </div>
                 <a class="sfc-all" href="./ayuda.html" target="_blank" rel="noopener">Ver todas las preguntas →</a>
             </form>
+            <p class="support-priority" id="supportPriority" hidden><i data-lucide="zap" style="width:14px;height:14px"></i> Tu plan incluye soporte prioritario: respondemos tus mensajes primero.</p>
             <p class="support-sub support-sub-contact">¿No encontraste la respuesta? Escribinos y te respondemos a la brevedad.</p>
             <div class="support-options" id="supportOptions"></div>
             <p class="support-hours" id="supportHours" hidden></p>
@@ -103,10 +122,11 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="./Js/theme.js"></script>
     <script src="./Js/firebase-config.js?v=4"></script>
-    <script src="./Js/benefits-config.js?v=4"></script>
+    <script src="./Js/benefits-config.js?v=6"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="https://unpkg.com/qr-code-styling@1.5.0/lib/qr-code-styling.js"></script>
-    <script src="./Js/dashboard.js?v=8"></script>
+    <script src="./Js/chains.js?v=1"></script>
+    <script src="./Js/dashboard.js?v=10"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
 </body>
 </html>

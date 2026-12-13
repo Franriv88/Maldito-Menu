@@ -20,11 +20,17 @@ service firebase.storage {
              firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)).data.ownerId == request.auth.uid;
     }
 
+    // El dueño no sube imágenes a un restaurante en solo lectura (ver locked en firestore.rules)
+    function isEditableOwner(restaurantId) {
+      let r = firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)).data;
+      return request.auth != null && r.ownerId == request.auth.uid && r.get('locked', false) != true;
+    }
+
     // Logos, favicons e imágenes de sección: restaurants/{id}/{archivo}
     match /restaurants/{restaurantId}/{fileName} {
       allow read;
       // Solo el dueño (o el superadmin con código de soporte), solo imágenes y como máximo 10 MB
-      allow create, update: if (isOwner(restaurantId) || supportActive(restaurantId))
+      allow create, update: if (isEditableOwner(restaurantId) || supportActive(restaurantId))
                             && request.resource.size < 10 * 1024 * 1024
                             && request.resource.contentType.matches('image/.*');
       allow delete: if isOwner(restaurantId) || supportActive(restaurantId);

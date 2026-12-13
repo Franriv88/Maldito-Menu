@@ -22,6 +22,7 @@
         rechazado: { label: 'No aceptado — consultá al mozo', cls: 'st-rej' },
     };
 
+    let menuOnly = false;   // el plan del restaurante no incluye pedidos (o quedó en solo lectura): solo se ve el menú
     let cfg = null, table = null, hidePrices = false, active = false, tableOpen = false;
     let cart = load(sessionStorage, CART_KEY, {});        // { productId: { qty, name, price } }
     const restrictions = new Set();                       // ids de RESTRICTIONS marcados en el pedido actual
@@ -86,11 +87,20 @@
         if (typeof db === 'undefined') return;
         const restRef = db.collection('restaurants').doc(restaurantId);
 
+        restRef.onSnapshot(doc => {
+            const off = !!(doc.data()?.locked || doc.data()?.noOrders);
+            if (off === menuOnly) return;
+            menuOnly = off;
+            if (cfg) refresh();
+        }, () => {});
         restRef.collection('config').doc('ordering').onSnapshot(doc => {
-            cfg   = doc.exists ? doc.data() : {};
+            cfg = doc.exists ? doc.data() : {};
+            refresh();
+        }, err => console.warn('ordering config:', err));
+        function refresh() {
             table = (cfg.tables || []).find(t => t.id === mesaId) || null;
             const wasActive = active;
-            active = !!(cfg.enabled && table);
+            active = !!(cfg.enabled && table) && !menuOnly;
             if (active && !wasActive) mountUI();
             if (!active && wasActive) unmountUI();
             if (active) renderBar();
@@ -101,7 +111,7 @@
                 ['Revisá tu pedido', 'en la barra de abajo, confirmá tu nombre y tocá Enviar pedido.'],
                 ['Seguí el estado', 'en Pedidos: ahí te avisamos cuando lo confirmamos y cuando está listo.'],
             ] } : undefined);
-        }, err => console.warn('ordering config:', err));
+        }
 
         // Estado de la mesa (abierta por el mozo → el pedido va directo a cocina)
         restRef.collection('mesas').doc(mesaId).onSnapshot(doc => {

@@ -4,9 +4,14 @@ const { setGlobalOptions } = require("firebase-functions/v2");
 const { initializeApp }    = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getAuth }    = require("firebase-admin/auth");
+const { getStorage } = require("firebase-admin/storage");
 const sgMail         = require("@sendgrid/mail");
 const axios          = require("axios");
 const crypto         = require("crypto");
+const {
+    PERIODS_DEFAULT, TRIAL_DAYS, MIN_CHARGE, DAY_MS, addMonths, addDuration, normalizePlans,
+    listPrice, priceFor, periodPrice, activeDiscount, effectiveSub, quotePurchase, purchaseFields, nextCharge,
+} = require("./billing");
 
 initializeApp();
 setGlobalOptions({ maxInstances: 10, region: "us-central1" });
@@ -36,132 +41,15 @@ async function requireUser(req, res) {
     }
 }
 
-// ══════════════════════════════════════════════════════════════
-//  PLANES = niveles × períodos (appConfig/plans). Misma lógica que Js/benefits-config.js
-//  { tiers: [{ id, label, monthlyPrice, benefits, recommended }],
-//    periods: { monthly|quarterly|annual|biennial: { discount (%), enabled } } }
-// ══════════════════════════════════════════════════════════════
-const PERIODS_DEFAULT = {
-    monthly:   { label: "Mensual",    months: 1,  discount: 0,  enabled: true },
-    quarterly: { label: "Trimestral", months: 3,  discount: 10, enabled: true },
-    annual:    { label: "Anual",      months: 12, discount: 20, enabled: true },
-    biennial:  { label: "Bienal",     months: 24, discount: 30, enabled: true },
-};
-const PERIOD_ORDER = ["monthly", "quarterly", "annual", "biennial"];
-const TRIAL_DAYS   = 14;
-const MONTH_MS     = 30 * 24 * 3600 * 1000;
-const MIN_CHARGE   = 100;   // ARS: una mejora más barata que esto se aplica sin cobrar
-
-function normalizePlans(data) {
-    data = data || {};
-    let tiers = Array.isArray(data.tiers) ? data.tiers : (data.list || [])
-        .filter(p => !p.durationDays || Number(p.durationDays) <= 31)
-        .map(p => ({ id: p.id, label: p.label, monthlyPrice: Number(p.price) || 0, benefits: p.benefits || null, recommended: !!p.recommended }));
-    tiers = tiers.map(t => ({ ...t, monthlyPrice: Number(t.monthlyPrice) || 0 }));
-    const periods = {};
-    PERIOD_ORDER.forEach(id => {
-        const d = PERIODS_DEFAULT[id], c = (data.periods || {})[id] || {};
-        periods[id] = {
-            label: d.label, months: d.months,
-            discount: Math.min(Math.max(Number(c.discount ?? d.discount) || 0, 0), 90),
-            enabled: id === "monthly" ? true : (c.enabled ?? d.enabled) !== false,
-        };
-    });
-    return { tiers, periods };
-}
-
+// Planes, precios, descuentos y cambios de plan: lógica pura en billing.js (npm test la prueba)
 async function getPlanConfig() {
     const snap = await db.collection("appConfig").doc("plans").get();
     return normalizePlans(snap.exists ? snap.data() : {});
 }
 
-const periodPrice = (tier, periodId, cfg) => {
-    const p = cfg.periods[periodId] || cfg.periods.monthly;
-    return Math.round(tier.monthlyPrice * p.months * (1 - p.discount / 100));
-};
-const addMonths = (ms, n) => { const d = new Date(ms); d.setMonth(d.getMonth() + n); return d.getTime(); };
-
-// Débito automático: si un cobro falla (o el primero todavía no llegó), el plan sigue activo
-// estos días después del vencimiento mientras la suscripción de MP siga autorizada.
-const GRACE_MS = 5 * 24 * 3600 * 1000;
-
-// Suscripción efectiva: un cambio programado (downgrade / cambio de período) rige desde su fecha
-function effectiveSub(sub, now) {
-    sub = sub || {};
-    const ms = v => v?.toMillis?.() || 0;
-    let planType = sub.planType, period = sub.period || "monthly", scheduled = sub.scheduled || null, due = false;
-    if (scheduled && ms(scheduled.startsAt) <= now) { planType = scheduled.planType; period = scheduled.period || period; scheduled = null; due = true; }
-    const paidUntil = ms(sub.paidUntil), trialEndsAt = ms(sub.trialEndsAt);
-    const billingOn = sub.billing?.status === "authorized";
-    // Vencido hace menos de 5 días con débito automático activo: en gracia (esperando el cobro)
-    const inGrace   = billingOn && sub.status === "active" && paidUntil <= now && paidUntil + GRACE_MS > now;
-    // Terminó la prueba con la suscripción ya autorizada: activo mientras llega el primer cobro
-    const trialToPaid = billingOn && sub.status === "trial" && trialEndsAt <= now && trialEndsAt + GRACE_MS > now;
-    return {
-        active: (sub.status === "active" && paidUntil > now) || inGrace || trialToPaid,
-        trial:  sub.status === "trial" && trialEndsAt > now,
-        pastDue: inGrace || trialToPaid, billingOn,
-        planType, period, scheduled, scheduledDue: due, paidUntil: trialToPaid ? trialEndsAt : paidUntil, trialEndsAt,
-        scheduledStart: scheduled ? ms(scheduled.startsAt) : 0,
-    };
-}
-
-// Qué significa comprar tierId + periodId para esta suscripción y cuánto cuesta:
-//  - sin plan / en prueba / vencido → "new": arranca ya (o al terminar la prueba)
-//  - activo y nivel más caro        → "upgrade": rige ya; paga la diferencia por los días que le quedan
-//  - activo y mismo nivel o más barato, o cambio de período → "renew": se suma al final; si cambia
-//    de nivel o período, el cambio queda programado para cuando termina lo ya pagado
-function quotePurchase(sub, cfg, tierId, periodId, now) {
-    const tier = cfg.tiers.find(t => t.id === tierId);
-    if (!tier || !(tier.monthlyPrice > 0)) return { error: "Plan inexistente" };
-    const per = cfg.periods[periodId];
-    if (!per || !per.enabled) return { error: "Período no disponible" };
-    const e = effectiveSub(sub, now);
-    if (e.active) {
-        const cur    = cfg.tiers.find(t => t.id === e.planType);
-        const curEnd = e.scheduled ? e.scheduledStart : e.paidUntil;  // hasta cuándo dura el nivel actual
-        const eq     = t => t.monthlyPrice * (1 - (cfg.periods[e.period]?.discount || 0) / 100);
-        if (cur && tierId !== e.planType && eq(tier) > eq(cur)) {
-            const amount = Math.round((eq(tier) - eq(cur)) * Math.max(0, curEnd - now) / MONTH_MS);
-            return { kind: "upgrade", tier, period: e.period, amount, until: curEnd };
-        }
-        if (e.scheduled && (e.scheduled.planType !== tierId || (e.scheduled.period || e.period) !== periodId)) {
-            return { error: "Ya tenés un cambio de plan programado. Podés renovar con ese mismo plan o escribirnos desde Soporte." };
-        }
-        return { kind: "renew", tier, period: periodId, amount: periodPrice(tier, periodId, cfg), startsAt: e.paidUntil };
-    }
-    const startsAt = e.trial ? Math.max(now, e.trialEndsAt) : now;   // en prueba: lo pago empieza cuando termina la prueba
-    return { kind: "new", tier, period: periodId, amount: periodPrice(tier, periodId, cfg), startsAt };
-}
-
-// Campos de subscription a escribir (merge) para aplicar una compra ya pagada (o un cupón)
-function purchaseFields(sub, q, now) {
-    const e = effectiveSub(sub, now);
-    const del = FieldValue.delete();
-    if (q.kind === "upgrade") {
-        return {
-            status: "active", planType: q.tier.id, period: e.period, paidUntil: Timestamp.fromMillis(e.paidUntil),
-            ...(e.scheduledDue && { scheduled: del }),
-        };
-    }
-    const months = PERIODS_DEFAULT[q.period].months;
-    if (q.kind === "renew" && e.active) {
-        const base = e.paidUntil;
-        const change = !e.scheduled && (q.tier.id !== e.planType || q.period !== e.period);
-        return {
-            status: "active", planType: e.planType, period: e.period,
-            paidUntil: Timestamp.fromMillis(addMonths(base, months)),
-            ...(change ? { scheduled: { planType: q.tier.id, period: q.period, startsAt: Timestamp.fromMillis(base) } }
-                       : e.scheduledDue ? { scheduled: del } : {}),
-        };
-    }
-    // Nuevo (o "renovación" de algo que ya venció)
-    const start = e.trial ? Math.max(now, e.trialEndsAt) : now;
-    return {
-        status: "active", planType: q.tier.id, period: q.period,
-        paidUntil: Timestamp.fromMillis(addMonths(start, months)), scheduled: del,
-    };
-}
+// Límite de restaurantes del plan, copiar el menú entre locales y estadísticas: chains.js
+const chains = require("./chains")({ db, requireUser, getPlanConfig, onRequest, onDocumentWritten, getStorage, SUPERADMIN_EMAIL });
+Object.assign(exports, chains.fns);
 
 // ── Enviar código OTP por email ───────────────────────────────
 
@@ -327,6 +215,10 @@ async function activateFromPayment(payment) {
         let q;
         if (quote.kind === "upgrade") {
             if (!e.active) return { ok: false, reason: "upgrade_sin_plan_activo" };
+            if (e.planType === tier.id) return { ok: false, reason: "upgrade_duplicado" };
+            // Cotización de un período anterior (ej. calculada el último día y pagada después de renovar)
+            const curEnd = e.scheduled ? e.scheduledStart : e.paidUntil;
+            if (quote.until && Math.abs(curEnd - quote.until) > DAY_MS) return { ok: false, reason: "cotizacion_vencida" };
             q = { kind: "upgrade", tier, period: e.period };
         } else {
             q = { kind: e.active ? "renew" : "new", tier, period: quote.period };
@@ -336,9 +228,10 @@ async function activateFromPayment(payment) {
         if (quoteRef) tx.set(quoteRef, { usedAt: FieldValue.serverTimestamp(), paymentId: String(payment.id) }, { merge: true });
         return { ok: true, plan: tier.label, kind: q.kind, period: q.period, paidUntil: fields.paidUntil?.toMillis?.() || null };
     });
-    if (!result.ok && ["upgrade_sin_plan_activo", "cotizacion_ya_usada"].includes(result.reason)) return unmatched(result.reason);
+    if (!result.ok && ["upgrade_sin_plan_activo", "upgrade_duplicado", "cotizacion_vencida", "cotizacion_ya_usada"].includes(result.reason)) return unmatched(result.reason);
     // Después de una mejora, los próximos débitos automáticos pasan al precio del plan nuevo
-    if (result.ok && result.kind === "upgrade" && !result.already) await syncBillingAmount(uid).catch(err => console.warn("syncBillingAmount", err.response?.data || err.message));
+    // (también en los reintentos: si falló la primera vez, el webhook responde 500 y MP vuelve a avisar)
+    if (result.ok && quote.kind === "upgrade") result.syncFailed = !(await trySyncBilling(uid));
     return result;
 }
 
@@ -379,17 +272,18 @@ exports.createPayment = onRequest(
 
         // Mejora de pocos pesos (le quedan muy pocos días): se aplica sin cobrar
         if (q.kind === "upgrade" && q.amount < MIN_CHARGE) {
-            await db.runTransaction(async tx => {
-                const s = (await tx.get(userRef)).data()?.subscription || {};
-                tx.set(userRef, { subscription: purchaseFields(s, { kind: "upgrade", tier: q.tier }, Date.now()) }, { merge: true });
-            });
-            await syncBillingAmount(user.uid).catch(err => console.warn("syncBillingAmount", err.response?.data || err.message));
+            await userRef.set({ subscription: purchaseFields(sub, { kind: "upgrade", tier: q.tier }, now) }, { merge: true });
+            // Sin costo ahora, pero el próximo débito tiene que ser del plan nuevo: si MP no lo acepta, se deshace
+            if (!(await trySyncBilling(user.uid))) {
+                await userRef.set({ subscription: { planType: sub.planType, scheduled: sub.scheduled || FieldValue.delete() } }, { merge: true });
+                res.status(502).json({ error: "No se pudo actualizar tu débito automático en Mercado Pago. Intentá de nuevo." }); return;
+            }
             res.json({ applied: true, ...summary }); return;
         }
 
         try {
             const quoteRef = db.collection("paymentQuotes").doc();
-            await quoteRef.set({ uid: user.uid, tierId: q.tier.id, period: q.period, kind: q.kind, amount: q.amount, createdAt: FieldValue.serverTimestamp() });
+            await quoteRef.set({ uid: user.uid, tierId: q.tier.id, period: q.period, kind: q.kind, amount: q.amount, until: q.until || null, createdAt: FieldValue.serverTimestamp() });
             const periodLabel = PERIODS_DEFAULT[q.period].label.toLowerCase();
             const { data: pref } = await axios.post(
                 "https://api.mercadopago.com/checkout/preferences",
@@ -409,6 +303,11 @@ exports.createPayment = onRequest(
                         failure: `${APP_URL}/checkout.html`,
                     },
                     auto_return: "approved",
+                    // La mejora rige en el momento: solo medios que acreditan al instante, y el link vence en 2 horas
+                    // (el monto depende de los días que quedan)
+                    payment_methods: { excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] },
+                    expires: true,
+                    expiration_date_to: new Date(now + 2 * 3600 * 1000).toISOString(),
                     statement_descriptor: "CUBIERTO",
                 },
                 { headers: { Authorization: `Bearer ${mpToken()}` } }
@@ -441,21 +340,30 @@ const tsMs      = v => v?.toMillis?.() || 0;
 const mpGetPreapproval    = async id => (await axios.get(`${MP_API}/preapproval/${encodeURIComponent(id)}`, { headers: mpHeaders() })).data;
 const mpUpdatePreapproval = async (id, body) => (await axios.put(`${MP_API}/preapproval/${encodeURIComponent(id)}`, body, { headers: mpHeaders() })).data;
 
-// Ajusta el monto de los próximos débitos al plan que corresponde (después de un upgrade)
+// Deja el próximo débito en MP con el plan y el precio que corresponden: después de una mejora, al canjear un cupón
+// y después de cada cobro (cuando se termina un descuento, vuelve al precio normal). Se puede llamar de más.
 async function syncBillingAmount(uid) {
     const userRef = db.collection("users").doc(uid);
     const sub = (await userRef.get()).data()?.subscription || {};
+    const n = nextCharge(sub, await getPlanConfig(), Date.now());
+    if (!n) return;
     const b = sub.billing;
-    if (b?.status !== "authorized" || !b.preapprovalId) return;
-    const cfg = await getPlanConfig();
-    // El próximo débito es del plan programado (si hay) o del actual
-    const target = sub.scheduled ? { planType: sub.scheduled.planType, period: sub.scheduled.period || sub.period } : { planType: sub.planType, period: sub.period };
-    const tier = cfg.tiers.find(t => t.id === target.planType);
-    if (!tier || (target.period || "monthly") !== b.period) return;
-    const amount = periodPrice(tier, b.period, cfg);
-    if (amount === b.amount && tier.id === b.tierId) return;
-    await mpUpdatePreapproval(b.preapprovalId, { auto_recurring: { transaction_amount: amount, currency_id: "ARS" } });
-    await userRef.set({ subscription: { billing: { amount, tierId: tier.id } } }, { merge: true });
+    if (n.amount !== b.amount) {
+        await mpUpdatePreapproval(b.preapprovalId, { auto_recurring: { transaction_amount: n.amount, currency_id: "ARS" } });
+    }
+    const fields = {};
+    if (n.amount !== b.amount || n.tier.id !== b.tierId || !b.monthlyPrice) {
+        fields.billing = { amount: n.amount, tierId: n.tier.id, monthlyPrice: n.lp.monthly, periodDiscount: n.lp.periodDiscount };
+    }
+    // El descuento empieza a correr con el primer cobro en el que se aplica
+    if (n.discount && !n.discount.from && n.amount < priceFor(n.lp, null, n.at)) fields.discount = discountWindow(n.discount, n.at);
+    if (Object.keys(fields).length) await userRef.set({ subscription: fields }, { merge: true });
+}
+const discountWindow = (d, from) => ({ from: Timestamp.fromMillis(from), until: Timestamp.fromMillis(addDuration(from, d.duration)) });
+
+async function trySyncBilling(uid) {
+    try { await syncBillingAmount(uid); return true; }
+    catch (err) { console.error("syncBillingAmount", uid, JSON.stringify(err.response?.data || err.message)); return false; }
 }
 
 // La suscripción de MP cambió de estado (autorizada, pausada, cancelada)
@@ -480,8 +388,12 @@ async function applyPreapproval(pre) {
             const fields = { billing: {
                 provider: "mp", subId, preapprovalId: pre.id, status: "authorized",
                 tierId: d.tierId, period: d.period, amount: d.amount, startAt: d.startAt,
+                monthlyPrice: d.monthlyPrice || null, periodDiscount: d.periodDiscount || 0,
                 authorizedAt: FieldValue.serverTimestamp(), lastFailureAt: FieldValue.delete(),
             } };
+            // El cupón ya estaba en el monto autorizado: su duración corre desde el primer cobro
+            const disc = activeDiscount(sub, now);
+            if (disc && !disc.from && d.discountCode === disc.code) fields.discount = discountWindow(disc, tsMs(d.startAt));
             if (e.trial) {
                 // Arranca cuando termina la prueba (ese día es el primer débito)
                 fields.planType = d.tierId; fields.period = d.period;
@@ -489,7 +401,7 @@ async function applyPreapproval(pre) {
                 // Ya tiene un período pagado: el plan elegido rige desde que termina
                 if (d.tierId !== e.planType || d.period !== e.period) {
                     fields.scheduled = { planType: d.tierId, period: d.period, startsAt: Timestamp.fromMillis(e.paidUntil) };
-                }
+                } else fields.scheduled = FieldValue.delete();   // volvió a elegir su plan actual
             } else {
                 // Sin plan, vencido o en gracia: activo ya, esperando el primer cobro (gracia de 5 días)
                 fields.status = "active"; fields.planType = d.tierId; fields.period = d.period;
@@ -505,6 +417,7 @@ async function applyPreapproval(pre) {
         return { ok: true, status };
     });
     if (cancelOld) await mpUpdatePreapproval(cancelOld, { status: "cancelled" }).catch(err => console.warn("No se pudo cancelar la suscripción anterior", cancelOld, err.response?.data || err.message));
+    if (result.ok && result.status === "authorized") result.syncFailed = !(await trySyncBilling(uid));
     return result;
 }
 
@@ -532,7 +445,7 @@ async function applyRecurringCharge({ subId, preapprovalId, paymentId, amount })
     const userRef = db.collection("users").doc(d.uid);
     const procRef = db.collection("processedPayments").doc(String(paymentId));
     const cfg = await getPlanConfig();
-    return db.runTransaction(async tx => {
+    const result = await db.runTransaction(async tx => {
         const [proc, us] = await Promise.all([tx.get(procRef), tx.get(userRef)]);
         if (proc.exists) return { ok: true, already: true };
         if (!us.exists) return { ok: false, reason: "usuario_inexistente" };
@@ -551,7 +464,7 @@ async function applyRecurringCharge({ subId, preapprovalId, paymentId, amount })
         if (sub.scheduled && tsMs(sub.scheduled.startsAt) <= base + 60 * 1000) {
             planType = sub.scheduled.planType; period = sub.scheduled.period || period; fields.scheduled = FieldValue.delete();
         }
-        if (sub.status === "trial") { planType = d.tierId; period = d.period; }
+        if (sub.status === "trial") { planType = sub.billing?.tierId || d.tierId; period = sub.billing?.period || d.period; }
         fields.planType  = planType;
         fields.period    = period;
         fields.paidUntil = Timestamp.fromMillis(addMonths(base, PERIODS_DEFAULT[period]?.months || months));
@@ -559,6 +472,9 @@ async function applyRecurringCharge({ subId, preapprovalId, paymentId, amount })
         tx.set(procRef, { uid: d.uid, subId: bs.id, amount: amount ?? null, at: FieldValue.serverTimestamp() });
         return { ok: true, plan: cfg.tiers.find(t => t.id === planType)?.label || planType, paidUntil: fields.paidUntil.toMillis() };
     });
+    // El débito que viene puede tener otro monto (terminó el descuento del cupón)
+    if (result.ok) result.syncFailed = !(await trySyncBilling(d.uid));
+    return result;
 }
 
 // Un débito automático rechazado: se marca para avisar en el dashboard (la gracia la da el vencimiento)
@@ -594,14 +510,24 @@ exports.subscribe = onRequest(
         const e = effectiveSub(sub, now);
         const b = sub.billing || {};
         const months = PERIODS_DEFAULT[periodId].months;
-        const amount = periodPrice(q.tier, periodId, cfg);
+        const lp       = listPrice(q.tier, periodId, cfg);
+        const discount = activeDiscount(sub, now);
+        // Monto del primer cobro (con el cupón, si tiene) y qué pasa cuando el descuento termina
+        const priceAt = at => {
+            const amount = priceFor(lp, discount, at), full = priceFor(lp, null, at);
+            return { amount, ...(amount < full && { fullAmount: full, discount: { code: discount.code, percent: discount.percent,
+                until: tsMs(discount.until) || addDuration(tsMs(discount.from) || at, discount.duration) } }) };
+        };
+        const agreed = { monthlyPrice: lp.monthly, periodDiscount: lp.periodDiscount };
 
         // 1) Débito automático activo con el mismo período → cambia el monto del próximo débito
         if (b.status === "authorized" && b.period === periodId && b.preapprovalId) {
-            const startsAt = e.paidUntil || now;
-            const summary = { mode: "change", plan: q.tier.label, period: periodId, amount, months, startsAt };
+            // En la prueba todavía no hay un plan pago: se cambia directamente el que empieza cuando termina
+            const startsAt = e.trial ? e.trialEndsAt : e.paidUntil;
+            const price = priceAt(startsAt), amount = price.amount;
+            const summary = { mode: "change", plan: q.tier.label, period: periodId, ...price, months, startsAt, trial: e.trial };
             if (req.body?.preview) { res.json(summary); return; }
-            const sameAsNow = tierId === e.planType;
+            const sameAsNow = tierId === e.planType && periodId === e.period;
             try {
                 await mpUpdatePreapproval(b.preapprovalId, { auto_recurring: { transaction_amount: amount, currency_id: "ARS" } });
             } catch (err) {
@@ -609,15 +535,18 @@ exports.subscribe = onRequest(
                 res.status(502).json({ error: "No se pudo cambiar el plan en Mercado Pago. Intentá de nuevo." }); return;
             }
             await userRef.set({ subscription: {
-                billing: { amount, tierId },
-                scheduled: sameAsNow ? FieldValue.delete() : { planType: tierId, period: periodId, startsAt: Timestamp.fromMillis(startsAt) },
+                billing: { amount, tierId, ...agreed },
+                ...(e.trial && { planType: tierId, period: periodId }),
+                ...(discount && !discount.from && price.discount && { discount: discountWindow(discount, startsAt) }),
+                scheduled: sameAsNow || e.trial ? FieldValue.delete() : { planType: tierId, period: periodId, startsAt: Timestamp.fromMillis(startsAt) },
             } }, { merge: true });
             res.json({ changed: true, ...summary }); return;
         }
 
         // 2) Suscripción nueva en MP
         const startsAt = Math.max(now + 2 * 60 * 1000, e.active && !e.pastDue ? e.paidUntil : 0, e.trial ? e.trialEndsAt : 0);
-        const summary = { mode: "subscribe", plan: q.tier.label, period: periodId, amount, months, startsAt, firstChargeNow: startsAt < now + 10 * 60 * 1000 };
+        const price = priceAt(startsAt), amount = price.amount;
+        const summary = { mode: "subscribe", plan: q.tier.label, period: periodId, ...price, months, startsAt, firstChargeNow: startsAt < now + 10 * 60 * 1000 };
         if (req.body?.preview) { res.json(summary); return; }
 
         const payerEmail = String(req.body?.payerEmail || user.email || "").trim().toLowerCase();
@@ -639,7 +568,8 @@ exports.subscribe = onRequest(
                 status: "pending",
             }, { headers: mpHeaders() });
             await bsRef.set({
-                uid: user.uid, preapprovalId: pre.id, tierId, period: periodId, amount, payerEmail,
+                uid: user.uid, preapprovalId: pre.id, tierId, period: periodId, amount, payerEmail, ...agreed,
+                discountCode: price.discount?.code || null,
                 startAt: Timestamp.fromMillis(startsAt), status: pre.status || "pending", createdAt: FieldValue.serverTimestamp(),
             });
             res.json({ url: pre.init_point, ...summary });
@@ -743,9 +673,10 @@ exports.checkPayment = onRequest(
                 res.json({ status: result.ok ? "active" : "error", ...result }); return;
             }
             if (payment.status === "pending" || payment.status === "in_process") {
-                await db.collection("users").doc(user.uid).set({
-                    subscription: { status: "pending_payment" },
-                }, { merge: true });
+                // Una mejora en proceso no toca el plan que ya está activo (ni la prueba)
+                const ref = db.collection("users").doc(user.uid);
+                const e   = effectiveSub((await ref.get()).data()?.subscription, Date.now());
+                if (!e.active && !e.trial) await ref.set({ subscription: { status: "pending_payment" } }, { merge: true });
             }
             res.json({ status: payment.status });
         } catch (err) {
@@ -761,6 +692,7 @@ exports.mpWebhook = onRequest(
     { secrets: ["MP_ACCESS_TOKEN", "MP_WEBHOOK_SECRET"], invoker: "public" },
     async (req, res) => {
         try {
+            let retry = false;   // el plan quedó aplicado pero no el monto del próximo débito: MP vuelve a avisar
             // Verificar firma de MP: si hay secreto configurado, la firma es obligatoria
             const secret = mpSecret();
             const dataId = String(req.query?.["data.id"] || req.body?.data?.id || "");
@@ -790,23 +722,27 @@ exports.mpWebhook = onRequest(
             if (type === "payment") {
                 const payment = await fetchMpPayment(dataId);
                 const result  = await activateFromPayment(payment);
+                retry = !!result.syncFailed;
                 console.log("MP webhook payment", dataId, payment.status, JSON.stringify(result));
             } else if (type === "subscription_preapproval" || type === "preapproval") {
                 // La suscripción se autorizó, pausó o canceló
                 const pre    = await mpGetPreapproval(dataId);
                 const result = await applyPreapproval(pre);
+                retry = !!result.syncFailed;
                 console.log("MP webhook preapproval", dataId, pre.status, JSON.stringify(result));
             } else if (type === "subscription_authorized_payment" || type === "authorized_payment") {
                 // Un débito automático: aprobado → extiende el plan; rechazado → aviso (con 5 días de gracia)
                 const { data: ap } = await axios.get(`${MP_API}/authorized_payments/${encodeURIComponent(dataId)}`, { headers: mpHeaders() });
                 if (ap.payment?.status === "approved") {
                     const result = await applyRecurringCharge({ preapprovalId: ap.preapproval_id, paymentId: ap.payment.id, amount: ap.transaction_amount });
+                    retry = !!result.syncFailed;
                     console.log("MP webhook débito", dataId, JSON.stringify(result));
                 } else if (ap.payment?.status === "rejected" || ap.status === "recycling") {
                     await markChargeFailure(ap.preapproval_id);
                     console.log("MP webhook débito rechazado", dataId, ap.status, ap.payment?.status_detail);
                 }
             }
+            if (retry) { res.status(500).send("Reintentar"); return; }
             res.status(200).send("OK");
         } catch (err) {
             console.error("MP webhook error:", err.response?.data || err.message);
@@ -822,7 +758,7 @@ exports.mpWebhook = onRequest(
 // Los cupones ya no son legibles desde el cliente (ver firestore.rules).
 
 exports.redeemCoupon = onRequest(
-    { cors: true, invoker: "public" },
+    { cors: true, secrets: ["MP_ACCESS_TOKEN"], invoker: "public" },
     async (req, res) => {
         if (req.method !== "POST") { res.status(405).send("Method Not Allowed"); return; }
         const user = await requireUser(req, res);
@@ -850,6 +786,29 @@ exports.redeemCoupon = onRequest(
                     return { error: "Ya usaste este cupón." };
                 }
 
+                if (coupon.expiresAt && coupon.expiresAt < Date.now()) return { error: "Este cupón está vencido." };
+                const markUsed = () => {
+                    list[idx] = { ...coupon, usesCount: (coupon.usesCount || 0) + 1, redeemedBy: [...(coupon.redeemedBy || []), user.uid] };
+                    tx.set(couponsRef, { list }, { merge: true });
+                };
+
+                // Cupón de descuento: queda guardado en la cuenta y se aplica a los próximos cobros
+                if (coupon.type === "discount") {
+                    const percent  = Math.min(Math.max(Number(coupon.percent) || 0, 0), 90);
+                    const duration = { value: Math.round(Number(coupon.duration?.value) || 0), unit: coupon.duration?.unit === "days" ? "days" : "months" };
+                    if (!percent || duration.value < 1) return { error: "Este cupón no es válido. Escribinos desde Soporte." };
+                    const sub = uSnap.data()?.subscription || {};
+                    if (sub.status === "blocked") return { error: "Tu cuenta está suspendida. Escribinos desde Soporte." };
+                    if (activeDiscount(sub, Date.now())) return { error: "Ya tenés un descuento activo. Los cupones no se acumulan." };
+                    markUsed();
+                    const planIds = coupon.planIds?.length ? coupon.planIds : null;
+                    tx.set(userRef, {
+                        email: uSnap.data()?.email || user.email || null,
+                        subscription: { discount: { code, percent, duration, planIds, from: null, until: null, redeemedAt: FieldValue.serverTimestamp() } },
+                    }, { merge: true });
+                    return { ok: true, discount: { code, percent, duration } };
+                }
+
                 // El cupón regala un nivel por un período (mensual si no dice otro). Si ya tiene un plan
                 // activo, se suma al final como una renovación.
                 const tier   = cfg.tiers.find(t => t.id === coupon.planId);
@@ -863,12 +822,7 @@ exports.redeemCoupon = onRequest(
                 }
                 const fields = purchaseFields(sub, { kind: e.active ? "renew" : "new", tier, period }, now);
 
-                list[idx] = {
-                    ...coupon,
-                    usesCount:  (coupon.usesCount || 0) + 1,
-                    redeemedBy: [...(coupon.redeemedBy || []), user.uid],
-                };
-                tx.set(couponsRef, { list }, { merge: true });
+                markUsed();
                 tx.set(userRef, {
                     email: uSnap.data()?.email || user.email || null,
                     subscription: { ...fields, paidAt: FieldValue.serverTimestamp(), coupon: code },
@@ -877,6 +831,9 @@ exports.redeemCoupon = onRequest(
             });
 
             if (result.error) { res.status(400).json(result); return; }
+            // Con débito automático activo, el próximo cobro ya sale con el descuento. Si MP no responde,
+            // se vuelve a intentar con el próximo aviso de cobro
+            if (result.discount) await trySyncBilling(user.uid);
             res.json(result);
         } catch (err) {
             console.error("redeemCoupon:", err.message);
@@ -946,7 +903,6 @@ const isTableOpen = (mesaData, now = Date.now()) => !!mesaData?.open &&
 //   hours:    ventana móvil de las últimas N horas
 // El mensaje puede incluir {hasta}, que se reemplaza por la fecha en que se vuelve a recibir pedidos.
 const AR_OFFSET = 3 * 3600 * 1000;
-const DAY_MS    = 24 * 3600 * 1000;
 
 function capacityWindow(limits, now) {
     if (limits.period === "hours") {
@@ -1304,8 +1260,10 @@ exports.placeOrder = onRequest(
         if (!restSnap.exists) { res.status(404).json({ error: "Restaurante inexistente" }); return; }
         const cfg = cfgSnap.data() || {};
         if (!cfg.enabled) { res.status(403).json({ error: "Este restaurante no toma pedidos desde la mesa." }); return; }
-        if (!(await ownerHasTableOrders(restSnap.data().ownerId))) {
-            res.status(403).json({ error: "Los pedidos desde la mesa no están disponibles en este momento." }); return;
+        // locked: el plan no alcanza para todos los restaurantes del dueño y este quedó en solo lectura
+        if (restSnap.data().locked || !(await ownerHasTableOrders(restSnap.data().ownerId))) {
+            await chains.syncAccess(restSnap.data().ownerId).catch(() => {});   // así el menú deja de ofrecer pedidos
+            res.status(403).json({ error: "Los pedidos desde la mesa no están disponibles en este momento.", code: "unavailable" }); return;
         }
 
         const table = (cfg.tables || []).find(t => t.id === mesa);

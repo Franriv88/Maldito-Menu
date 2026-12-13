@@ -1,7 +1,7 @@
 // Js/benefits-config.js — Definición de beneficios por plan (compartido entre admin, superadmin, checkout, dashboard)
 
 const BENEFITS_CONFIG = [
-    { id: 'restaurants',    label: 'Restaurantes',              type: 'number', options: [1, 3, 5] },
+    { id: 'restaurants',    label: 'Restaurantes',              type: 'number', options: [1, 3, 5, 10] },
     { id: 'menu_bg',        label: 'Imagen de fondo del menú',  type: 'bool' },
     { id: 'page_bg',        label: 'Imagen de fondo de página', type: 'bool' },
     { id: 'extra_fonts',    label: 'Tipografías premium',       type: 'bool' },
@@ -11,6 +11,11 @@ const BENEFITS_CONFIG = [
     // optIn: solo habilitado si el plan lo marca explícitamente (los planes viejos no lo heredan)
     { id: 'table_orders',   label: 'Pedidos desde la mesa (QR/NFC)', type: 'bool', optIn: true },
     { id: 'section_layouts', label: 'Diseños de sección (texto + texto, imagen a lo ancho)', type: 'bool', optIn: true },
+    { id: 'bulk_prices',     label: 'Subir o bajar todos los precios juntos ($ o %)', type: 'bool', optIn: true },
+    // Para cadenas (los controla el servidor: OPT_IN en functions/chains.js)
+    { id: 'multi_menu',       label: 'Copiar el menú y los precios a todos tus locales', type: 'bool', optIn: true },
+    { id: 'sales_stats',      label: 'Estadísticas de ventas y comparación entre locales', type: 'bool', optIn: true },
+    { id: 'priority_support', label: 'Soporte prioritario', type: 'bool', optIn: true },
 ];
 
 // ══════════════════════════════════════════════════════════════
@@ -52,6 +57,37 @@ function normalizePlans(data) {
 const periodPrice   = (tier, periodId, cfg) => { const p = cfg.periods[periodId] || cfg.periods.monthly; return Math.round(tier.monthlyPrice * p.months * (1 - p.discount / 100)); };
 const periodMonthly = (tier, periodId, cfg) => Math.round(periodPrice(tier, periodId, cfg) / (cfg.periods[periodId] || cfg.periods.monthly).months);
 const periodSavings = (tier, periodId, cfg) => tier.monthlyPrice * (cfg.periods[periodId] || cfg.periods.monthly).months - periodPrice(tier, periodId, cfg);
+
+// ── Cupones de descuento (subscription.discount) ──────────────
+// { code, percent, duration: { value, unit: days|months }, planIds, from, until }. Misma cuenta que functions/billing.js
+// (el monto que se cobra lo calcula siempre el servidor): se rebaja solo la parte del período que cubre el cupón y
+// no se acumula con el descuento por período (rige el mayor de los dos).
+const durationText = d => `${d.value} ${d.unit === 'days' ? (d.value === 1 ? 'día' : 'días') : (d.value === 1 ? 'mes' : 'meses')}`;
+const _addMonths   = (ms, n) => { const d = new Date(ms); d.setMonth(d.getMonth() + n); return d.getTime(); };
+const _addDuration = (ms, d) => d.unit === 'days' ? ms + d.value * 864e5 : _addMonths(ms, d.value);
+const _tsMs        = v => v?.toMillis?.() ?? (v?.seconds != null ? v.seconds * 1000 : (typeof v === 'number' ? v : 0));
+
+// Descuento vigente o esperando el primer cobro (null si no hay o ya terminó)
+function discountInfo(sub, now = Date.now()) {
+    const d = sub?.discount;
+    if (!d || !(d.percent > 0)) return null;
+    const until = _tsMs(d.until);
+    return until && until <= now ? null : { ...d, from: _tsMs(d.from), until };
+}
+function discountedPrice(tier, periodId, cfg, discount, at) {
+    const p = cfg.periods[periodId] || cfg.periods.monthly, pd = p.discount / 100;
+    let covered = 0;
+    if (discount && (!discount.planIds?.length || discount.planIds.includes(tier.id))) {
+        const from = discount.from || at, until = discount.until || _addDuration(from, discount.duration);
+        for (let m = 0; m < p.months; m++) {
+            const a = _addMonths(at, m), b = _addMonths(at, m + 1);
+            const f = Math.max(0, Math.min(b, until) - Math.max(a, from)) / (b - a);
+            covered += f < 0.07 ? 0 : f > 0.93 ? 1 : f;
+        }
+    }
+    const best = Math.max(pd, (discount?.percent || 0) / 100);
+    return Math.round(tier.monthlyPrice * (covered * (1 - best) + (p.months - covered) * (1 - pd)));
+}
 
 // Estado efectivo de users/{uid}.subscription:
 //  trial (14 días con todo) · active (con su nivel; un cambio programado se aplica al llegar su fecha)

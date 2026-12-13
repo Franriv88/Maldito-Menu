@@ -98,6 +98,9 @@ auth.onAuthStateChanged(async user => {
         db.collection('supportGrants').doc(restaurantId).onSnapshot(d => { if (!d.exists || d.data().active !== true) location.reload(); }, () => location.reload());
     }
 
+    // Solo lectura por el plan: tampoco recibe pedidos
+    if (!isSuperAdmin && restDoc.data().locked) { window.location.href = './dashboard.html?sololectura=1'; return; }
+
     // Beneficio del plan
     let allowed = isSuperAdmin;
     if (!isSuperAdmin) {

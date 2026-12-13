@@ -62,6 +62,13 @@ Js/pdf-import.js    «Importar desde PDF» del editor: PDF.js (jsDelivr) → pá
                     dibujada en canvas (fondo, columna con fondo propio/arco, color de títulos/productos) + encabezado
                     recortado como PNG sin fondo (logo). Antes de escribir guarda config/importBackup («Volver al menú anterior»)
 functions/index.js  Cloud Functions: OTP, pagos MP, cupones, placeOrder, printerPoll
+Js/bulk-prices.js   «Cambiar todos los precios» del editor (+/− % o monto fijo; beneficio opt-in `bulk_prices`): cambia los inputs en
+                    pantalla, se deshace ahí mismo y se publica con «Guardar menú» (evento `menusaved`)
+functions/chains.js Varios restaurantes por cuenta: límite del plan (restaurantAccess + triggers onPlanChanged / onRestaurantListChanged),
+                    copyMenu (copiar menú o precios entre locales) y salesStats. Cliente: Js/chains.js (dashboard)
+estadisticas.html + Js/stats.js + Css/stats.css  Ventas de los pedidos desde la mesa: totales, lo más pedido, horarios, locales
+functions/billing.js Cálculos de planes, precios, cupones de % y cambios de plan (sin base ni MP). Antes de tocar cobros:
+                    `cd functions && npm test` (test/billing.test.js simula Firestore y Mercado Pago)
 ```
 
 ---
@@ -163,7 +170,9 @@ users/{uid}/
                      printStatus: none|queued|printing|printed }  ← los crea solo placeOrder
 
 appConfig/
-  coupons:  { list: [...] }  ← NO legible por clientes; se canjea con la function redeemCoupon
+  coupons:  { list: [{ code, usesMax, usesCount, redeemedBy, active, ...
+              descuento: type:'discount', percent (1–90), duration:{value, unit:'days'|'months'}, planIds:[] (= todos), expiresAt
+              regalo (sin type): planId, period }] }  ← NO legible por clientes; se canjea con la function redeemCoupon
   plans:    { tiers: [{ id, label, monthlyPrice, benefits, recommended }],
               periods: { monthly|quarterly|annual|biennial: { discount, enabled } } }
             ← precio = mensual × meses × (1 − descuento). El formato viejo { list } se convierte solo (normalizePlans)
@@ -292,6 +301,13 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
   cancela la renovación (el plan sigue hasta el vencimiento). El webhook de MP tiene que tener activados los temas de
   pagos y de suscripciones (subscription_preapproval y subscription_authorized_payment).
 - `createPayment` solo cobra la **diferencia de un upgrade** (pago único) y después ajusta el monto de los débitos.
+  Diferencia = (precio del período con el plan nuevo − con el actual) × parte del período que falta. El link vence en 2 h y solo
+  admite medios inmediatos. No se puede mejorar con el débito actual sin acreditar (gracia). Un downgrade programado queda sin efecto.
+- **Cupón de descuento**: queda en `subscription.discount { code, percent, duration, planIds, from, until }`. La duración corre desde el
+  primer cobro con descuento. Se rebaja solo la parte del período cubierta y no se acumula con el descuento por período (rige el mayor).
+  `syncBillingAmount` deja en MP el monto del próximo débito después de cada cobro, mejora o canje (así vuelve al precio normal);
+  si MP falla, el webhook responde 500 para que MP reintente. La cuenta está duplicada en Js/benefits-config.js (`discountedPrice`).
+- **Precio pactado**: `billing.monthlyPrice/periodDiscount`. Cambiar los precios de la lista no cambia lo que paga quien ya está suscripto.
 
 1. `checkout.html` llama a `createPayment {planId, period}` (con `preview: true` solo cotiza) → guarda la
    cotización en `paymentQuotes` y crea la preferencia con `external_reference = "uid|q|quoteId"`
@@ -300,6 +316,19 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
 3. Al volver, `checkout.html` llama a `checkPayment` (respaldo del webhook; nunca confía en `?status=`)
 4. Pagos que no se pueden asociar quedan en la colección `unmatchedPayments`
 5. `mpLink` en los planes es legacy: ya no se usa
+
+## Varios restaurantes y plan para cadenas (functions/chains.js)
+
+- **Límite de restaurantes** (`benefits.restaurants`): si el plan vigente no alcanza, el dueño elige cuáles edita
+  (`subscription.keep { ids, at }`, vía `restaurantAccess {keep}`; cambiar la elección cada 30 días; con una baja programada puede elegir antes).
+  Sin elección quedan los más antiguos. El servidor escribe en `restaurants/{id}`: **`locked`** (solo lectura: las reglas rechazan
+  la edición y placeOrder los pedidos; el menú sigue público y se puede borrar) y **`noOrders`** (el plan no incluye `table_orders`:
+  el menú con ?mesa= se muestra sin carrito). El cliente no puede escribir esos campos. Sin plan vigente, `locked` no cambia.
+- Beneficios opt-in de cadenas: `multi_menu`, `sales_stats`, `priority_support` (OPT_IN en chains.js = optIn en BENEFITS_CONFIG).
+  `tiers[].tagline` = para quién es el plan (se ve en el checkout).
+- `copyMenu {from, to, mode: 'prices'|'menu', design}`: los precios se emparejan por nombre + título de sección (los ids de productos
+  cambian en cada guardado). El menú completo duplica los archivos de Storage y guarda `config/importBackup` (source: 'copy') en el destino.
+- `salesStats {days}`: solo pedidos en_cocina/listo/entregado; días cerrados resumidos en `private/stats_AAAA-MM`.
 
 ## Pedidos en mesa (beneficio `table_orders`, opt-in por plan)
 

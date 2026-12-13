@@ -171,7 +171,9 @@
             font-family:'Cormorant Garamond',serif;font-weight:300;
             font-size:2rem;color:#ede4d8;line-height:1;
         }
+        .co-plan-price s{font-size:1.1rem;opacity:.5;margin-right:.2rem;vertical-align:middle}
         .co-plan-price span{font-size:1rem;color:rgba(200,184,154,.5)}
+        .co-plan-tagline{font-size:.8rem;color:#c8b89a;margin-top:-.45rem;line-height:1.35}
         .co-plan-sub{font-size:.7rem;color:rgba(200,184,154,.4);line-height:1.5}
         .co-plan-save{
             font-size:.65rem;color:#5cbf7a;
@@ -263,7 +265,7 @@
     body.light .co-plan.recommended { border: 2px solid #c9a24a; background: #fffaf0; box-shadow: 0 10px 28px rgba(160,120,40,.16); }
     body.light .co-rec-badge { background: #c9a24a; color: #fff; }
     body.light .co-plan.current { border-color: rgba(46,158,87,.55); }
-    body.light .co-plan-label { color: #7a6248; }
+    body.light .co-plan-label, body.light .co-plan-tagline { color: #7a6248; }
     body.light .co-plan-features { border-top-color: rgba(100,80,50,.12); }
     body.light .co-feat-item { color: #4a3a28; }
     body.light .co-feat-item.disabled, body.light .co-feat-item.disabled .co-feat-check { color: rgba(60,42,20,.32); }
@@ -321,6 +323,7 @@
             </div>
 
             <div class="co-current" id="currentPlan" hidden></div>
+            <p class="co-savings-banner" id="couponBanner" hidden></p>
             <div class="co-periods" id="periodToggle" role="tablist" aria-label="Período de facturación"></div>
             <p class="co-savings-banner" id="savingsBanner" hidden></p>
             <div class="co-plans" id="dynamicPlans">
@@ -334,7 +337,7 @@
 
             <!-- Cupón de acceso -->
             <div id="couponSection" style="margin-top:1.4rem;text-align:center">
-                <button id="couponToggle" style="background:none;border:none;color:rgba(200,184,154,.45);font-size:.75rem;cursor:pointer;text-decoration:underline">Tengo un cupón de acceso</button>
+                <button id="couponToggle" style="background:none;border:none;color:rgba(200,184,154,.45);font-size:.75rem;cursor:pointer;text-decoration:underline">Tengo un cupón</button>
                 <div id="couponInputArea" style="display:none;margin-top:.8rem;display:none">
                     <div style="display:flex;gap:.5rem;max-width:320px;margin:0 auto">
                         <input id="couponCodeInput" placeholder="Ingresá el código" style="flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(200,184,154,.2);border-radius:8px;color:#ddd0bb;font-size:.85rem;padding:.5rem .8rem;outline:none;text-transform:uppercase">
@@ -385,7 +388,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="./Js/benefits-config.js?v=4"></script>
+<script src="./Js/benefits-config.js?v=6"></script>
 <script src="./Js/firebase-config.js?v=4"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -433,10 +436,11 @@ auth.onAuthStateChanged(async user => {
 
     const userRef = db.collection('users').doc(user.uid);
 
-    const [userSnap, plansSnap, paySnap] = await Promise.all([
+    const [userSnap, plansSnap, paySnap, myRestaurants] = await Promise.all([
         userRef.get(),
         db.collection('appConfig').doc('plans').get().catch(() => null),
         db.collection('appConfig').doc('payments').get().catch(() => null),
+        db.collection('restaurants').where('ownerId', '==', user.uid).get().then(s => s.size).catch(() => 0),
     ]);
 
     const userData  = userSnap.exists ? userSnap.data() : {};
@@ -445,6 +449,7 @@ auth.onAuthStateChanged(async user => {
     const plansCfg = normalizePlans(plansSnap && plansSnap.exists ? plansSnap.data() : {});
     const plans    = plansCfg.tiers.filter(t => t.monthlyPrice > 0);
     const info     = subscriptionInfo(userData.subscription, plansCfg);
+    const discount = discountInfo(userData.subscription);
     const money    = n => '$' + Math.round(n).toLocaleString('es-AR');
     const fecha    = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -589,6 +594,16 @@ auth.onAuthStateChanged(async user => {
         cur.hidden = false;
     }
 
+    // Cupón de descuento canjeado
+    if (discount) {
+        const only = discount.planIds?.length ? plansCfg.tiers.filter(t => discount.planIds.includes(t.id)).map(t => t.label) : null;
+        const cb = document.getElementById('couponBanner');
+        cb.innerHTML = `✓ Cupón <b>${esc(discount.code)}</b>: ${discount.percent} % de descuento ${discount.until
+            ? `hasta el ${fecha(discount.until)}` : `por ${durationText(discount.duration)} desde tu primer cobro`}${only ? ` en el plan ${esc(only.join(' o '))}` : ''}. Los precios de abajo ya lo incluyen.`;
+        cb.hidden = false;
+        document.getElementById('couponSection').style.display = 'none';
+    }
+
     if (!plans.length) {
         document.getElementById('noConfigMsg').style.display = 'block';
         document.getElementById('dynamicPlans').style.display = 'none';
@@ -647,8 +662,11 @@ auth.onAuthStateChanged(async user => {
         container.classList.toggle('single', plans.length === 1);
         const p = plansCfg.periods[period];
         container.innerHTML = plans.map(t => {
-            const total   = periodPrice(t, period, plansCfg);
-            const monthly = periodMonthly(t, period, plansCfg);
+            const full    = periodPrice(t, period, plansCfg);
+            const at      = info.state === 'trial' || (info.state === 'active' && !info.pastDue) ? info.until : Date.now();
+            const total   = discountedPrice(t, period, plansCfg, discount, at);
+            const off     = total < full;
+            const monthly = Math.round(total / p.months);
             const saving  = periodSavings(t, period, plansCfg);
             const act     = actionFor(t, period);
             const isCur   = info.state === 'active' && t.id === info.tierId;
@@ -666,13 +684,14 @@ auth.onAuthStateChanged(async user => {
                     ${t.recommended && !isCur ? '<div class="co-rec-badge">✦ Recomendado</div>' : ''}
                     ${isCur ? '<div class="co-plan-cur">Tu plan</div>' : ''}
                     <div class="co-plan-label">${esc(t.label)}</div>
-                    <div class="co-plan-price">${money(monthly)} <span>/ mes</span></div>
-                    <div class="co-plan-sub">${p.months === 1 ? 'Se cobra automáticamente cada mes' : `Se cobran ${money(total)} automáticamente cada ${periodWord(period)}`}</div>
-                    ${saving > 0 ? `<span class="co-plan-save">Ahorrás ${money(saving)} frente a pagar mes a mes</span>` : ''}
+                    ${t.tagline ? `<div class="co-plan-tagline">${esc(t.tagline)}</div>` : ''}
+                    <div class="co-plan-price">${off ? `<s>${money(full / p.months)}</s> ` : ''}${money(monthly)} <span>/ mes</span></div>
+                    <div class="co-plan-sub">${off ? `Primer cobro con el cupón: ${money(total)}. Al terminar el descuento, ${money(full)} cada ${periodWord(period)}` : p.months === 1 ? 'Se cobra automáticamente cada mes' : `Se cobran ${money(total)} automáticamente cada ${periodWord(period)}`}</div>
+                    ${saving > 0 && !off ? `<span class="co-plan-save">Ahorrás ${money(saving)} frente a pagar mes a mes</span>` : ''}
                     ${t.benefits ? `<ul class="co-plan-features">${BENEFITS_CONFIG.map(b => {
                         const on = hasBenefit(t.benefits, b.id);
                         const lbl = b.id === 'restaurants'
-                            ? `${t.benefits.restaurants || 1} restaurante${(t.benefits.restaurants||1)>1?'s':''}`
+                            ? `${t.benefits.restaurants || 1} restaurante${(t.benefits.restaurants||1)>1?`s (${money(t.monthlyPrice / t.benefits.restaurants)} cada uno)`:''}`
                             : b.label;
                         return `<li class="co-feat-item${on?'':' disabled'}"><span class="co-feat-check">${on?'✓':'–'}</span><span>${lbl}</span></li>`;
                     }).join('')}</ul>` : ''}
@@ -733,25 +752,45 @@ auth.onAuthStateChanged(async user => {
             free ? `<p>Te quedan muy pocos días del período actual: el cambio <b>no tiene costo</b> y se aplica ya.</p>`
                  : `<p>Se activa <b>ahora mismo</b>. Pagás solo la diferencia por los días que te quedan hasta el ${fecha(q.until)}:</p>
                     <div class="co-amount">${money(q.amount)}</div>
-                    <p>Tu fecha de vencimiento no cambia y los próximos débitos automáticos pasan al precio del plan ${esc(q.plan)}.</p>`,
+                    <p>Tu fecha de vencimiento no cambia y los próximos débitos automáticos pasan al precio del plan ${esc(q.plan)}. Seguís pagando cada ${periodWord(q.period)}.</p>`,
             free ? 'Aplicar cambio' : MP_BTN);
         return ok ? {} : null;
+    }
+
+    // Con cupón: cuánto se paga cuando termina el descuento
+    const afterDiscount = q => q.discount
+        ? `<p>Incluye el ${q.discount.percent} % de tu cupón, que rige hasta el <b>${fecha(q.discount.until)}</b>. Los cobros siguientes son de <b>${money(q.fullAmount)}</b>.</p>` : '';
+
+    // Al bajar de plan: qué deja de tener
+    function lostFeatures(q) {
+        const next = plans.find(t => t.label === q.plan);
+        if (info.state !== 'active' || !info.tier?.benefits || !next?.benefits || next.id === info.tierId) return '';
+        const lost = BENEFITS_CONFIG.filter(b => b.id !== 'restaurants' && hasBenefit(info.tier.benefits, b.id) && !hasBenefit(next.benefits, b.id)).map(b => b.label);
+        const a = getRestaurantLimit(info.tier.benefits), b = getRestaurantLimit(next.benefits);
+        if (b < a) lost.push(`hasta ${a} restaurantes (el plan ${next.label} incluye ${b})`);
+        return lost.length ? `<p>Desde ese día dejás de tener: ${esc(lost.join(', '))}.</p>` : '';
+    }
+    // El plan elegido no alcanza para todos los restaurantes que tiene (también al elegir plan en la prueba)
+    function extraRestaurants(q) {
+        const next = plans.find(t => t.label === q.plan), max = next ? getRestaurantLimit(next.benefits) : Infinity;
+        return myRestaurants > max ? `<p>Tenés ${myRestaurants} restaurantes y este plan incluye ${max}: en <b>Mis restaurantes</b> elegís ${max === 1 ? 'cuál seguís' : `los ${max} que seguís`} editando. Los demás quedan <b>visibles para tus clientes, pero sin edición ni pedidos</b>.</p>` : '';
     }
 
     async function confirmSubscription(q) {
         const per = perLabel(q.period);
         if (q.mode === 'change') {
             const ok = await openModal(`Plan ${esc(q.plan)} · ${per}`,
-                `<p>Seguís con tu plan actual hasta el <b>${fecha(q.startsAt)}</b>. Desde ese día el débito automático pasa a:</p>
+                `<p>${q.trial ? `Tu prueba gratis sigue hasta el <b>${fecha(q.startsAt)}</b>. Ese día empieza el plan ${esc(q.plan)} y el débito automático es de:`
+                    : `Seguís con tu plan actual hasta el <b>${fecha(q.startsAt)}</b>. Desde ese día el débito automático pasa a:`}</p>
                  <div class="co-amount">${money(q.amount)} <small style="font-size:1rem">cada ${periodWord(q.period)}</small></div>
-                 <p>No pagás nada ahora.</p>`, 'Confirmar cambio');
+                 ${afterDiscount(q)}${lostFeatures(q)}${extraRestaurants(q)}<p>No pagás nada ahora.</p>`, 'Confirmar cambio');
             return ok ? {} : null;
         }
         const when = q.firstChargeNow ? 'hoy' : `el <b>${fecha(q.startsAt)}</b>${info.state === 'trial' ? ', cuando termina tu prueba gratis' : ', cuando vence lo que ya pagaste'}`;
         const ok = await openModal(`Plan ${esc(q.plan)} · ${per}`,
             `<p>Se cobra automáticamente con tu tarjeta:</p>
              <div class="co-amount">${money(q.amount)} <small style="font-size:1rem">cada ${periodWord(q.period)}</small></div>
-             <p>Primer cobro: ${when}. Podés cancelar la renovación cuando quieras.</p>
+             ${afterDiscount(q)}${lostFeatures(q)}${extraRestaurants(q)}<p>Primer cobro: ${when}. Podés cancelar la renovación cuando quieras.</p>
              <label class="co-email">Email de tu cuenta de Mercado Pago
                 <input id="cmPayerEmail" type="email" autocomplete="email" value="${esc(auth.currentUser?.email || '')}">
                 <small>Tiene que ser el mismo con el que entrás a Mercado Pago.</small></label>
@@ -784,7 +823,7 @@ auth.onAuthStateChanged(async user => {
     couponToggle?.addEventListener('click', () => {
         const open = couponArea.style.display !== 'none';
         couponArea.style.display = open ? 'none' : 'block';
-        couponToggle.textContent = open ? 'Tengo un cupón de acceso' : 'Cancelar';
+        couponToggle.textContent = open ? 'Tengo un cupón' : 'Cancelar';
     });
 
     couponInput?.addEventListener('input', () => {
@@ -803,6 +842,11 @@ auth.onAuthStateChanged(async user => {
             // El servidor valida el cupón, descuenta el uso y activa el plan
             const result = await callFn('redeemCoupon', { code });
             couponMsg.style.color = '#5cbf7a';
+            if (result.discount) {
+                couponMsg.textContent = `¡Cupón aplicado! ${result.discount.percent} % de descuento por ${durationText(result.discount.duration)}.`;
+                setTimeout(() => { window.location.href = './checkout.html?renovar=1'; }, 1300);
+                return;
+            }
             couponMsg.textContent = `¡Cupón aplicado! Plan ${result.plan} activado.`;
             setTimeout(() => { window.location.href = './dashboard.html'; }, 1500);
         } catch (err) {

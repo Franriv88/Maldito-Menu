@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <script>/* Dominio oficial: los dominios técnicos de Firebase redirigen a cubierto.menu */if(/\.(web\.app|firebaseapp\.com)$/.test(location.hostname))location.replace('https://cubierto.menu'+location.pathname+location.search+location.hash);</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cubierto — Estadísticas de ventas</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="stylesheet" href="./Css/auth.css?v=7">
+    <link rel="stylesheet" href="./Css/stats.css?v=1">
+</head>
+<body>
+    <nav class="dash-topbar">
+        <a class="app-name" href="dashboard.html">Cubierto</a>
+        <div class="user-info">
+            <a class="btn-support" href="dashboard.html"><i data-lucide="arrow-left" style="width:14px;height:14px;stroke-width:1.75"></i> Mis restaurantes</a>
+            <button class="theme-btn" id="themeBtn" aria-label="Cambiar modo claro u oscuro"><i data-lucide="sun" style="width:15px;height:15px;stroke-width:1.75"></i></button>
+        </div>
+    </nav>
+
+    <main class="dash-main st-main">
+        <div class="dash-header"><h2>Estadísticas de ventas</h2></div>
+        <div class="st-filters">
+            <div class="st-seg" role="group" aria-label="Período">
+                <button type="button" data-days="7">7 días</button>
+                <button type="button" data-days="30">30 días</button>
+                <button type="button" data-days="90">90 días</button>
+            </div>
+            <select id="stRest" class="sa-select" aria-label="Local" hidden></select>
+            <span class="st-range" id="stRange"></span>
+        </div>
+        <div id="stBody" aria-live="polite"><p class="empty-state">Calculando…</p></div>
+        <p class="st-note">Cuenta los pedidos hechos desde la mesa con QR o NFC que pasaron a cocina. No incluye los rechazados, los que quedaron
+            sin confirmar ni las ventas que cargás por fuera de Cubierto.</p>
+    </main>
+    <div class="st-tip" id="stTip" hidden></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.309.0/dist/umd/lucide.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="./Js/theme.js"></script>
+    <script src="./Js/firebase-config.js?v=4"></script>
+    <script src="./Js/support-access.js?v=1"></script>
+    <script src="./Js/stats.js?v=1"></script>
+    <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</body>
+</html>

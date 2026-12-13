@@ -12,6 +12,13 @@ service cloud.firestore {
              get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerId == request.auth.uid;
     }
 
+    // locked: el plan del dueño no alcanza para todos sus restaurantes y este quedó en solo lectura
+    // (lo escribe el servidor, functions/chains.js). El menú sigue público y se puede borrar.
+    function isEditableOwner(restaurantId) {
+      let r = get(/databases/$(database)/documents/restaurants/$(restaurantId)).data;
+      return request.auth != null && r.ownerId == request.auth.uid && r.get('locked', false) != true;
+    }
+
     // El superadmin solo modifica (y ve pedidos / datos privados de) un restaurante ajeno con el
     // código de soporte que le dio el dueño: supportGrants/{id} activo y sin vencer (functions/index.js)
     function supportActive(restaurantId) {
@@ -24,14 +31,21 @@ service cloud.firestore {
       allow read: if true;
       allow create: if request.auth != null
                     && request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if request.auth != null
-                            && (resource.data.ownerId == request.auth.uid || supportActive(restaurantId));
+      // locked y noOrders los escribe solo el servidor
+      allow update: if request.auth != null
+                    && ((resource.data.ownerId == request.auth.uid && resource.data.get('locked', false) != true)
+                        || supportActive(restaurantId))
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['locked', 'noOrders', 'ownerId']);
+      allow delete: if request.auth != null
+                    && (resource.data.ownerId == request.auth.uid || supportActive(restaurantId));
 
       // Menú, config y estilos: lectura pública
       match /{sub}/{docId} {
         allow read: if !(sub in ['pedidos', 'private']);
-        allow write: if !(sub in ['pedidos', 'private'])
-                     && (isOwner(restaurantId) || supportActive(restaurantId));
+        allow create, update: if !(sub in ['pedidos', 'private'])
+                              && (isEditableOwner(restaurantId) || supportActive(restaurantId));
+        allow delete: if !(sub in ['pedidos', 'private'])
+                      && (isOwner(restaurantId) || supportActive(restaurantId));
       }
 
       // Pedidos: los crea solo el servidor (placeOrder).

@@ -54,7 +54,9 @@ function watchSubscriptionStatus(uid) {
             });
             return;
         }
-        renderPlanBanner(snap.exists ? snap.data().subscription : null, await plansPromise);
+        const sub = snap.exists ? snap.data().subscription : null, plansCfg = await plansPromise;
+        renderPlanBanner(sub, plansCfg);
+        Chains.setPlan(subscriptionInfo(sub, plansCfg));
     }, err => console.warn('Error watching subscription:', err));
 }
 
@@ -93,6 +95,8 @@ function renderPlanBanner(sub, plansCfg) {
             : auto ? `Se renueva automáticamente el ${fecha(info.until)} (${'$' + Math.round(info.billing.amount || 0).toLocaleString('es-AR')})`
             : info.until ? `Activo hasta el ${fecha(info.until)} · ${quedan(info.daysLeft)}${info.billing?.status === 'cancelled' ? ' · renovación automática cancelada' : ' · sin débito automático'}` : 'Activo';
         if (info.scheduled) detail += ` · desde el ${fecha(info.scheduled.startsAt)} pasás al plan ${esc(info.scheduled.tier?.label || info.scheduled.planType)} (${esc(plansCfg.periods[info.scheduled.period]?.label.toLowerCase() || '')})`;
+        const disc = discountInfo(sub);
+        if (disc) detail += ` · ${disc.percent} % de descuento ${disc.until ? `hasta el ${fecha(disc.until)}` : 'en tu próximo cobro'}`;
         if (info.coupon) detail += ' · activado con cupón';
         action = `<a class="plan-banner-btn" href="./checkout.html?renovar=1">${auto ? 'Cambiar de plan' : 'Activar débito automático o cambiar de plan'}</a>`;
     } else if (isSuper && (info.state === 'none' || info.state === 'expired')) {
@@ -143,6 +147,8 @@ async function loadRestaurants(uid) {
             .get();
 
         if (snap.empty) {
+            myRestaurants = [];
+            Chains.refresh();
             grid.innerHTML = `<div class="empty-state">
                 Todavía no tenés restaurantes.<br>
                 Hacé clic en <strong>+ Nuevo restaurante</strong> para empezar.
@@ -158,6 +164,7 @@ async function loadRestaurants(uid) {
         grid.innerHTML = '';
         docs.forEach(({ id, data }) => grid.appendChild(buildCard(id, data)));
         docs.forEach(({ id }) => paintSupportBadge(id));
+        Chains.refresh();   // límite de restaurantes del plan, copiar el menú y estadísticas (Js/chains.js)
     } catch (err) {
         console.error(err);
         grid.innerHTML = `<div class="empty-state">Error al cargar. Recargá la página.</div>`;
@@ -168,6 +175,7 @@ function buildCard(id, data) {
     const menuUrl = `${location.origin}/menu.html?r=${id}`;
     const card = document.createElement('div');
     card.className = 'rest-card';
+    card.dataset.rest = id;
     card.innerHTML = `
         <div class="card-name-row">
             <h3 class="rest-name">${esc(data.nombre)}</h3>
@@ -179,9 +187,10 @@ function buildCard(id, data) {
             </button>
         </div>
         <div class="card-support" data-support="${id}" hidden></div>
+        <div class="card-locked" data-locked="${id}" hidden></div>
         <div class="card-actions">
-            <a href="admin.html?r=${id}" class="btn-card btn-edit">${licon('pencil',13)} Editar menú</a>
-            <a href="pedidos.html?r=${id}" class="btn-card">${licon('chef-hat',13)} Pedidos</a>
+            <a href="admin.html?r=${id}" class="btn-card btn-edit" data-needs-edit>${licon('pencil',13)} Editar menú</a>
+            <a href="pedidos.html?r=${id}" class="btn-card" data-needs-edit>${licon('chef-hat',13)} Pedidos</a>
             <a href="${menuUrl}" target="_blank" class="btn-card">${licon('eye',13)} Ver menú</a>
             <button class="btn-card" data-qr="${id}" data-name="${esc(data.nombre)}">${licon('qr-code',13)} QR / Link</button>
             <button class="btn-card btn-delete" data-del="${id}" data-name="${esc(data.nombre)}">${licon('trash-2',13)} Eliminar</button>
@@ -535,11 +544,13 @@ function initSupport(user) {
     document.getElementById('supportBtn').addEventListener('click', async () => {
         const c = await load();
         const email = c.email || DEFAULT_EMAIL;
-        const msg = `Hola, necesito ayuda con Cubierto. Mi cuenta: ${user.email}`;
+        const priority = Chains.has('priority_support');
+        const msg = `${priority ? `[Soporte prioritario · Plan ${Chains.planLabel()}] ` : ''}Hola, necesito ayuda con Cubierto. Mi cuenta: ${user.email}`;
+        document.getElementById('supportPriority').hidden = !priority;
         const opts = [];
         if (c.whatsapp) opts.push(`<a class="support-opt wa" href="https://wa.me/${encodeURIComponent(c.whatsapp)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">
             ${licon('message-circle', 18)}<span><b>WhatsApp</b><small>Respuesta más rápida</small></span></a>`);
-        opts.push(`<a class="support-opt" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Soporte Cubierto')}&body=${encodeURIComponent(msg + '\n\n')}">
+        opts.push(`<a class="support-opt" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(priority ? `[Prioritario · ${Chains.planLabel()}] Soporte Cubierto` : 'Soporte Cubierto')}&body=${encodeURIComponent(msg + '\n\n')}">
             ${licon('mail', 18)}<span><b>Email</b><small>${esc(email)}</small></span></a>`);
         document.getElementById('supportOptions').innerHTML = opts.join('');
         const hours = document.getElementById('supportHours');

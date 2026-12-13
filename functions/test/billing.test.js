@@ -1,0 +1,289 @@
+// Pruebas de planes, cupones y cambios de plan con Firestore y Mercado Pago simulados: npm test
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
+const axios = require("axios");
+
+const DAY = 864e5;
+let NOW = Date.UTC(2027, 2, 1, 12);
+Date.now = () => NOW;
+
+// ── Firestore en memoria ──
+const store = new Map();
+const isPlain = v => v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+const isDel = v => v instanceof FieldValue && v.isEqual(FieldValue.delete());
+const isTs  = v => v instanceof FieldValue && v.isEqual(FieldValue.serverTimestamp());
+function merge(into, from) {
+    for (const [k, v] of Object.entries(from)) {
+        if (isDel(v)) delete into[k];
+        else if (isTs(v)) into[k] = Timestamp.fromMillis(NOW);
+        else if (isPlain(v)) into[k] = merge(isPlain(into[k]) ? into[k] : {}, v);
+        else into[k] = v;
+    }
+    return into;
+}
+let auto = 0;
+const ref = path => ({
+    id: path.split("/").pop(), path,
+    get: async () => ({ exists: store.has(path), id: path.split("/").pop(), data: () => store.get(path) && merge({}, store.get(path)) }),
+    set: async (d, o) => { store.set(path, merge(o?.merge ? merge({}, store.get(path) || {}) : {}, d)); },
+});
+const fakeDb = {
+    collection: c => ({
+        doc: id => ref(`${c}/${id || "auto" + ++auto}`),
+        where: (f, _, v) => ({ limit: () => ({ get: async () => {
+            const docs = [...store].filter(([k, d]) => k.startsWith(c + "/") && d[f] === v).map(([k, d]) => ({ id: k.split("/")[1], exists: true, data: () => d }));
+            return { docs, empty: !docs.length };
+        } }) }),
+    }),
+    runTransaction: async fn => {
+        const writes = [];
+        const r = await fn({ get: r => r.get(), set: (r, d, o) => writes.push([r, d, o]) });
+        for (const [r2, d, o] of writes) await r2.set(d, o);
+        return r;
+    },
+};
+
+// ── Mercado Pago simulado ──
+const mp = { pre: {}, pay: {}, prefs: [], failPut: false };
+axios.post = async (url, body) => {
+    if (url.endsWith("/preapproval")) { const id = "pre" + (Object.keys(mp.pre).length + 1); mp.pre[id] = { id, ...body, status: "pending" }; return { data: { id, init_point: "mp://" + id, status: "pending" } }; }
+    if (url.endsWith("/checkout/preferences")) { mp.prefs.push(body); return { data: { init_point: "mp://pref" } }; }
+    throw new Error("POST " + url);
+};
+axios.put = async (url, body) => {
+    if (mp.failPut) throw new Error("MP caído");
+    const p = mp.pre[url.split("/").pop()];
+    if (body.status) p.status = body.status;
+    if (body.auto_recurring) Object.assign(p.auto_recurring, body.auto_recurring);
+    return { data: p };
+};
+axios.get = async url => { const id = url.split("/").pop(); return { data: url.includes("/preapproval/") ? mp.pre[id] : mp.pay[id] }; };
+
+const load = Module._load;
+Module._load = function (name, ...r) {
+    if (name === "firebase-admin/app") return { initializeApp() {} };
+    if (name === "firebase-admin/auth") return { getAuth: () => ({ verifyIdToken: async t => ({ uid: t, email: `${t}@mail.com` }) }) };
+    if (name === "firebase-admin/firestore") return { ...load.call(this, name, ...r), FieldValue, Timestamp, getFirestore: () => fakeDb };
+    if (name === "firebase-functions/v2/https") return { onRequest: (_, fn) => fn || _ };
+    if (name === "firebase-functions/v2/firestore") return { onDocumentWritten: (_, fn) => fn };
+    return load.call(this, name, ...r);
+};
+const fns = require("../index.js");
+const { priceFor, listPrice, addMonths } = require("../billing.js");
+
+async function call(name, uid, body = {}, extra = {}) {
+    const out = { code: 200 };
+    const res = { status(c) { out.code = c; return this; }, json(d) { out.body = d; }, send(d) { out.body = d; } };
+    await fns[name]({ method: "POST", headers: { authorization: `Bearer ${uid}` }, query: {}, body, ...extra }, res);
+    return out;
+}
+const hook = (type, id) => call("mpWebhook", "mp", { type, data: { id } });
+const sub  = uid => store.get(`users/${uid}`).subscription;
+const at   = v => v.toMillis();
+
+const PLANS = {
+    tiers: [{ id: "bas", label: "BÁSICO", monthlyPrice: 18000 }, { id: "std", label: "STANDARD", monthlyPrice: 28000 }, { id: "ult", label: "ULTRA", monthlyPrice: 48000 }],
+    periods: { monthly: {}, quarterly: { discount: 5 }, annual: { discount: 15 }, biennial: { enabled: false } },
+};
+function reset() {
+    store.clear(); NOW = Date.UTC(2027, 2, 1, 12); payN = 1000;
+    Object.assign(mp, { pre: {}, pay: {}, prefs: [], failPut: false });
+    store.set("appConfig/plans", structuredClone(PLANS));
+    store.set("appConfig/coupons", { list: [
+        { code: "LANZA30", type: "discount", percent: 30, duration: { value: 6, unit: "months" }, usesMax: 2, usesCount: 0, active: true },
+        { code: "SOLOULT", type: "discount", percent: 50, duration: { value: 1, unit: "months" }, planIds: ["ult"], usesMax: 0, active: true },
+        { code: "VENCIDO", type: "discount", percent: 30, duration: { value: 1, unit: "months" }, usesMax: 0, active: true, expiresAt: 5 },
+        { code: "REGALO", planId: "std", period: "monthly", usesMax: 0, active: true },
+    ] });
+    store.set("users/ana", { email: "ana@mail.com", subscription: {} });
+}
+let payN = 1000;
+// MP cobra el débito: usa el monto que tenga la suscripción en ese momento
+async function charge(preId) {
+    const id = String(++payN), p = mp.pre[preId], amount = p.auto_recurring.transaction_amount;
+    mp.pay[id] = { id, status: "approved", transaction_amount: p.auto_recurring.transaction_amount, external_reference: p.external_reference, payer: {} };
+    const r = await hook("payment", id);
+    return { id, amount, code: r.code };
+}
+async function subscribe(planId, period = "monthly") {
+    const r = await call("subscribe", "ana", { planId, period });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    if (r.body.changed) return null;
+    const id = Object.keys(mp.pre).pop(); mp.pre[id].status = "authorized";
+    assert.equal((await hook("subscription_preapproval", id)).code, 200);
+    return id;
+}
+async function payUpgrade(planId) {
+    const r = await call("createPayment", "ana", { planId, period: "monthly" });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    if (r.body.applied) return r.body;
+    const pref = mp.prefs.at(-1), id = String(++payN);
+    mp.pay[id] = { id, status: "approved", transaction_amount: pref.items[0].unit_price, external_reference: pref.external_reference, payer: {} };
+    return { ...r.body, payId: id, res: await hook("payment", id) };
+}
+
+test("precio con cupón: solo los meses cubiertos, sin acumular con el descuento anual", () => {
+    const cfg = { periods: { monthly: { months: 1, discount: 0 }, annual: { months: 12, discount: 15 } } };
+    const t = { id: "bas", monthlyPrice: 18000 }, d = (value, unit, percent = 30) => ({ percent, duration: { value, unit } });
+    assert.equal(priceFor(listPrice(t, "monthly", cfg), d(6, "months"), NOW), 12600);
+    assert.equal(priceFor(listPrice(t, "annual", cfg), d(6, "months"), NOW), 6 * 12600 + 6 * 15300);
+    assert.equal(priceFor(listPrice(t, "annual", cfg), d(12, "months", 10), NOW), 12 * 15300);
+    const half = priceFor(listPrice(t, "monthly", cfg), d(15, "days"), NOW);
+    assert.ok(half > 15200 && half < 15500, String(half));
+});
+
+test("cupón 30 % por 6 meses: 6 cobros con descuento y el 7.º a precio normal", async () => {
+    reset();
+    assert.equal((await call("redeemCoupon", "ana", { code: "lanza30" })).code, 200);
+    assert.match((await call("redeemCoupon", "ana", { code: "SOLOULT" })).body.error, /descuento activo/);
+    const q = (await call("subscribe", "ana", { planId: "bas", period: "monthly", preview: true })).body;
+    assert.equal(q.amount, 12600); assert.equal(q.fullAmount, 18000); assert.equal(q.discount.percent, 30);
+    const id = await subscribe("bas"), paid = [];
+    for (let i = 0; i < 8; i++) { paid.push((await charge(id)).amount); NOW = at(sub("ana").paidUntil); }
+    assert.deepEqual(paid, [12600, 12600, 12600, 12600, 12600, 12600, 18000, 18000]);
+});
+
+test("cupón durante la prueba: la duración corre desde el primer cobro", async () => {
+    reset();
+    await call("startTrial", "ana"); await call("redeemCoupon", "ana", { code: "LANZA30" });
+    const id = await subscribe("std");
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 19600);
+    assert.equal(at(sub("ana").discount.from), at(sub("ana").trialEndsAt));
+    // Cambia de idea durante la prueba: empieza con el plan nuevo, sin programar nada
+    assert.equal(await subscribe("bas"), null);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 12600);
+    assert.equal(sub("ana").scheduled, undefined);
+    NOW = at(sub("ana").trialEndsAt); await charge(id);
+    assert.equal(sub("ana").planType, "bas"); assert.equal(sub("ana").status, "active");
+});
+
+test("cupón con el débito ya activo: rebaja desde el próximo cobro; límites de uso, plan y vencimiento", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    assert.match((await call("redeemCoupon", "ana", { code: "VENCIDO" })).body.error, /vencido/);
+    await call("redeemCoupon", "ana", { code: "LANZA30" });
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 12600);
+    assert.equal(at(sub("ana").discount.from), at(sub("ana").paidUntil));
+    store.set("users/b", { subscription: {} }); store.set("users/c", { subscription: {} });
+    assert.equal((await call("redeemCoupon", "b", { code: "LANZA30" })).code, 200);
+    assert.match((await call("redeemCoupon", "c", { code: "LANZA30" })).body.error, /límite/);
+    await call("redeemCoupon", "c", { code: "SOLOULT" });
+    const prev = async planId => (await call("subscribe", "c", { planId, period: "monthly", preview: true })).body.amount;
+    assert.equal(await prev("bas"), 18000); assert.equal(await prev("ult"), 24000);
+});
+
+test("cupón de regalo: sigue funcionando", async () => {
+    reset();
+    assert.equal((await call("redeemCoupon", "ana", { code: "REGALO" })).body.plan, "STANDARD");
+    assert.equal(sub("ana").planType, "std"); assert.equal(at(sub("ana").paidUntil), addMonths(NOW, 1));
+});
+
+test("mejora: cobra la diferencia por los días que quedan y sube el próximo débito", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    const end = at(sub("ana").paidUntil), start = addMonths(end, -1);
+    NOW = start + 10 * DAY;
+    const r = await payUpgrade("std");
+    assert.equal(r.amount, Math.round(10000 * (end - NOW) / (end - start)));
+    assert.equal(sub("ana").planType, "std"); assert.equal(at(sub("ana").paidUntil), end);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 28000);
+    await hook("payment", r.payId);   // aviso repetido
+    assert.equal(sub("ana").planType, "std");
+    NOW = end; assert.equal((await charge(id)).amount, 28000); assert.equal(sub("ana").planType, "std");
+});
+
+test("mejora el primer día nunca cuesta más que la diferencia de un mes; con cupón, la diferencia también baja", async () => {
+    reset();
+    await call("redeemCoupon", "ana", { code: "LANZA30" });
+    const id = await subscribe("bas"); await charge(id);
+    const q = (await call("createPayment", "ana", { planId: "std", preview: true })).body;
+    assert.ok(q.amount <= 7000 && q.amount > 6990, String(q.amount));
+    await payUpgrade("std");
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 19600);
+});
+
+test("baja: sigue el plan pagado hasta el vencimiento y el período siguiente cobra el plan menor", async () => {
+    reset();
+    const id = await subscribe("ult"); await charge(id);
+    const end = at(sub("ana").paidUntil); NOW += 5 * DAY;
+    await subscribe("bas");
+    assert.equal(sub("ana").planType, "ult"); assert.equal(sub("ana").scheduled.planType, "bas"); assert.equal(at(sub("ana").scheduled.startsAt), end);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 18000);
+    NOW = end; assert.equal((await charge(id)).amount, 18000);
+    assert.equal(sub("ana").planType, "bas"); assert.equal(sub("ana").scheduled, undefined);
+});
+
+test("baja y después se arrepiente o mejora: el cambio programado queda sin efecto", async () => {
+    reset();
+    const id = await subscribe("std"); await charge(id); NOW += 5 * DAY;
+    await subscribe("bas"); await subscribe("std");
+    assert.equal(sub("ana").scheduled, undefined); assert.equal(mp.pre[id].auto_recurring.transaction_amount, 28000);
+    await subscribe("bas"); await payUpgrade("ult");
+    assert.equal(sub("ana").planType, "ult"); assert.equal(sub("ana").scheduled, undefined);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 48000);
+});
+
+test("cambio de mensual a anual: suscripción nueva al vencer y se cancela la anterior; mejorar respeta el anual", async () => {
+    reset();
+    const a = await subscribe("bas"); await charge(a); NOW += 5 * DAY;
+    const b = await subscribe("bas", "annual");
+    assert.equal(mp.pre[a].status, "cancelled"); assert.equal(sub("ana").scheduled.period, "annual");
+    await payUpgrade("std");
+    assert.deepEqual([sub("ana").planType, sub("ana").scheduled.planType, sub("ana").scheduled.period], ["std", "std", "annual"]);
+    assert.equal(mp.pre[b].auto_recurring.transaction_amount, 28000 * 12 * 0.85);
+    NOW = at(sub("ana").paidUntil); await charge(b);
+    assert.equal(sub("ana").period, "annual"); assert.equal(at(sub("ana").paidUntil), addMonths(NOW, 12));
+});
+
+test("no se puede mejorar gratis con un débito sin acreditar", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    NOW = at(sub("ana").paidUntil) + DAY;
+    const r = await call("createPayment", "ana", { planId: "ult" });
+    assert.equal(r.code, 400); assert.match(r.body.error, /acreditó/); assert.equal(sub("ana").planType, "bas");
+});
+
+test("una cotización vieja pagada después de renovar no se aplica", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    NOW = at(sub("ana").paidUntil) - DAY;
+    await call("createPayment", "ana", { planId: "ult" });
+    const pref = mp.prefs.at(-1);
+    NOW += DAY; await charge(id);
+    mp.pay["77"] = { id: "77", status: "approved", transaction_amount: pref.items[0].unit_price, external_reference: pref.external_reference };
+    await hook("payment", "77");
+    assert.equal(sub("ana").planType, "bas"); assert.equal(store.get("unmatchedPayments/77").reason, "cotizacion_vencida");
+});
+
+test("si MP no acepta el monto nuevo: la mejora gratis se deshace y el webhook pide reintento", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    const end = at(sub("ana").paidUntil);
+    NOW = end - 60 * 1000; mp.failPut = true;
+    assert.equal((await call("createPayment", "ana", { planId: "std" })).code, 502);
+    assert.equal(sub("ana").planType, "bas");
+    NOW = end - 10 * DAY;
+    const r = await payUpgrade("std");
+    assert.equal(r.res.code, 500); assert.equal(sub("ana").planType, "std");
+    mp.failPut = false;
+    assert.equal((await hook("payment", r.payId)).code, 200);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 28000);
+});
+
+test("una mejora en proceso no apaga el plan activo", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    mp.pay["88"] = { id: "88", status: "in_process", external_reference: "ana|q|x" };
+    await call("checkPayment", "ana", { paymentId: "88" });
+    assert.equal(sub("ana").status, "active");
+});
+
+test("si subís los precios, quien ya está suscripto conserva el suyo", async () => {
+    reset();
+    const id = await subscribe("bas"); await charge(id);
+    store.get("appConfig/plans").tiers[0].monthlyPrice = 25000;
+    NOW = at(sub("ana").paidUntil); await charge(id);
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 18000);
+});

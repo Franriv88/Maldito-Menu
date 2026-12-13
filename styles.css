@@ -1878,3 +1878,27 @@ body.light .pim-fonts li small, body.light .pim-logo small { color: rgba(60,42,2
 body.light .pim-page, body.light .pim-sec { border-color: rgba(100,80,50,.2); background: #fff; }
 body.light .pim-page.on { border-color: #6b5135; background: rgba(107,81,53,.06); }
 body.light .pim-sec li em { color: #6b5135; }
+
+/* ── Cambiar todos los precios (Js/bulk-prices.js) ── */
+.bp-row { display: flex; gap: 8px; margin-top: 8px; }
+.bp-row .ctrl-input-text { flex: 1; min-width: 0; margin: 0; }
+.bp-row .seg-control { flex: 0 0 96px; margin: 0; }
+.bp-round { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: .78rem; color: rgba(221,208,187,.75); }
+.bp-round[hidden], .bp-done[hidden] { display: none; }
+.bp-round select { width: 140px; margin: 0; }
+.bp-preview.bad { color: #ef8089; }
+.bp-apply { width: 100%; margin-top: 4px; padding: .55rem .6rem; font-size: .8rem; }
+.bp-apply:disabled { opacity: .45; cursor: not-allowed; }
+.bp-done { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(60,170,100,.1); border: 1px solid rgba(60,170,100,.35); }
+.bp-done p { margin: 0 0 8px; font-size: .78rem; line-height: 1.5; color: #ddd0bb; }
+.bp-done .notice-clear { display: inline-flex; align-items: center; gap: 5px; margin: 0; }
+.input-price.price-changed { outline: 2px solid rgba(92,191,122,.8); outline-offset: -1px; border-radius: 4px; }
+body.light .bp-round { color: rgba(60,42,20,.75); }
+body.light .bp-preview.bad { color: #b3262f; }
+body.light .bp-done p { color: #2e241a; }
+/* Función no incluida en el plan: se ve qué es, y el cartel se lee en los dos modos */
+.feature-locked { opacity: 1; }
+.feature-locked > * { opacity: .35; }
+.feature-locked::after { font-size: .78rem; font-weight: 600; color: #e6d6b8; }
+body.light .feature-locked::after { color: #5a432b; background: rgba(255,253,249,.6); }
+.plan-lock-badge.visible:empty { display: none; }

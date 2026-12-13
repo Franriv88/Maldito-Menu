@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="./Css/menu-styles.css?v=35">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=35">
+    <link rel="stylesheet" href="styles.css?v=36">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -76,7 +76,7 @@
                     <div class="sidebar-section">
                         <p class="ctrl-help" style="margin-top:0">Subí el PDF de tu carta (el que mandás a imprimir) y el sistema copia las secciones, los productos con sus precios y descripciones, las columnas, los colores, las tipografías más parecidas y el logo. Después podés ajustar todo a mano.</p>
                         <button type="button" id="pdfImportBtn" class="btn-bg-upload pdf-import-btn"><i data-lucide="file-up" style="width:14px;height:14px"></i> Elegir PDF</button>
-                        <button type="button" id="pdfUndoBtn" class="notice-clear pdf-undo-btn" hidden><i data-lucide="undo-2" style="width:13px;height:13px"></i> Volver al menú anterior a la importación</button>
+                        <button type="button" id="pdfUndoBtn" class="notice-clear pdf-undo-btn" hidden><i data-lucide="undo-2" style="width:13px;height:13px"></i> Volver al menú anterior</button>
                     </div>
                 </div>
             </details>
@@ -316,6 +316,35 @@
                             <span>Publicar el menú sin precios</span>
                         </label>
                     </div>
+                    <!-- Subir o bajar todos los precios (Js/bulk-prices.js; beneficio bulk_prices) -->
+                    <div class="sidebar-section feature-gated-section" id="bulkPrices">
+                        <label class="ctrl-label">Cambiar todos los precios <span class="plan-lock-badge" id="bulkPricesBadge"></span></label>
+                        <div class="seg-control" id="bpDir" role="group" aria-label="Subir o bajar">
+                            <button type="button" class="seg-btn active" data-value="up" aria-pressed="true">Subir</button>
+                            <button type="button" class="seg-btn" data-value="down" aria-pressed="false">Bajar</button>
+                        </div>
+                        <div class="bp-row">
+                            <input type="number" id="bpValue" class="ctrl-input-text" min="0" step="any" inputmode="decimal" placeholder="Ej.: 10" aria-label="Cuánto">
+                            <div class="seg-control" id="bpUnit" role="group" aria-label="En porcentaje o en pesos">
+                                <button type="button" class="seg-btn active" data-value="percent" aria-pressed="true" title="Porcentaje">%</button>
+                                <button type="button" class="seg-btn" data-value="amount" aria-pressed="false" title="Monto fijo en pesos">$</button>
+                            </div>
+                        </div>
+                        <label class="bp-round" id="bpRoundRow">Redondear
+                            <select id="bpRound" class="ctrl-input-text">
+                                <option value="1">Sin redondear</option>
+                                <option value="10">A $10</option>
+                                <option value="50">A $50</option>
+                                <option value="100">A $100</option>
+                                <option value="500">A $500</option>
+                            </select></label>
+                        <p class="ctrl-help bp-preview" id="bpPreview" aria-live="polite"></p>
+                        <button type="button" id="bpApply" class="btn-bg-upload bp-apply" disabled>Subir todos los precios</button>
+                        <div class="bp-done" id="bpDone" role="status" hidden>
+                            <p id="bpDoneText"></p>
+                            <button type="button" class="notice-clear" id="bpUndo"><i data-lucide="undo-2" style="width:13px;height:13px"></i> Deshacer</button>
+                        </div>
+                    </div>
                     <div class="sidebar-section">
                         <label class="ctrl-label">Idiomas del menú</label>
                         <label class="bg-remove-toggle"><input type="checkbox" checked disabled><span>Español (el que escribís)</span></label>
@@ -390,14 +419,15 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="./Js/theme.js"></script>
     <script src="./Js/firebase-config.js?v=4"></script>
-    <script src="./Js/benefits-config.js?v=4"></script>
+    <script src="./Js/benefits-config.js?v=6"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="./Js/fonts.js?v=2"></script>
     <script src="./Js/guide-steps.js?v=4"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="script.js?v=47"></script>
+    <script src="script.js?v=48"></script>
+    <script src="./Js/bulk-prices.js?v=1"></script>
     <script src="./Js/pdf-menu-parser.js?v=1"></script>
-    <script src="./Js/pdf-import.js?v=1"></script>
+    <script src="./Js/pdf-import.js?v=2"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
 </body>
 </html>

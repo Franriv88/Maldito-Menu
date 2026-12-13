@@ -311,6 +311,9 @@ auth.onAuthStateChanged(async user => {
             else isReadonly = false;
         }
 
+        // Solo lectura por el plan (restaurants/{id}.locked): se elige cuáles editar en «Mis restaurantes»
+        if (!isSuperAdmin && restData.locked) { window.location.href = './dashboard.html?sololectura=1'; return; }
+
         // Suscripción: prueba de 14 días, plan activo (con su nivel) o vencido → elegir plan
         if (!isSuperAdmin) {
             const [uSnap, pSnap] = await Promise.all([
@@ -1795,6 +1798,7 @@ async function guardarMenu() {
             socials: footerSocials.map(s => ({ network: s.network, url: s.url || '', color: s.color || SOCIAL_NETS[s.network]?.color || '#c8b89a' }))
         });
         setSaveBtnState('saved');
+        document.dispatchEvent(new Event('menusaved'));
     } catch (error) {
         console.error('Error al guardar:', error);
         setSaveBtnState('error');
@@ -2786,6 +2790,10 @@ function applyBenefitGating() {
         document.getElementById('socialsBadge')?.classList.add('visible');
     }
     applyFontGating();
+    if (!hasBenefit(b, 'bulk_prices')) {
+        document.getElementById('bulkPrices')?.classList.add('feature-locked');
+        document.getElementById('bulkPricesBadge')?.classList.add('visible');
+    }
     if (!hasBenefit(b, 'menu_bg')) {
         document.getElementById('menuBgSection')?.classList.add('feature-locked');
         document.getElementById('menuBgBadge')?.classList.add('visible');
