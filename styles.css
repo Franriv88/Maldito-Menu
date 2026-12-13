@@ -1047,7 +1047,7 @@ body.light .color-ctrl-row { border-bottom-color: rgba(100,80,50,.06); }
 }
 .social-url-input:focus { border-color: rgba(124,108,92,.45); }
 
-/* WhatsApp: prefijo fijo "https://wa.me/" + número */
+/* Parte fija del link (instagram.com/) + usuario */
 .social-url-prefixed {
     flex: 1; min-width: 0;
     display: flex; align-items: center;
@@ -1060,17 +1060,17 @@ body.light .color-ctrl-row { border-bottom-color: rgba(100,80,50,.06); }
 }
 .social-url-prefixed:focus-within { border-color: rgba(124,108,92,.45); }
 .social-url-prefix { color: rgba(200,184,154,.45); white-space: nowrap; user-select: none; }
-.social-wa-input {
+.social-user-input {
     flex: 1; min-width: 0;
     background: none; border: none; outline: none;
     color: #c8b89a; font: inherit; padding: 3px 5px 3px 0;
 }
-.social-wa-input::placeholder { color: rgba(200,184,154,.25); }
+.social-user-input::placeholder { color: rgba(200,184,154,.25); }
 body.light .social-url-prefixed { background: #fff; border-color: rgba(100,80,50,.22); }
 body.light .social-url-prefixed:focus-within { border-color: rgba(100,80,50,.5); }
 body.light .social-url-prefix { color: rgba(60,42,20,.45); }
-body.light .social-wa-input { color: #3a2e22; }
-body.light .social-wa-input::placeholder { color: rgba(60,42,20,.28); }
+body.light .social-user-input { color: #3a2e22; }
+body.light .social-user-input::placeholder { color: rgba(60,42,20,.28); }
 .social-url-input::placeholder { color: rgba(200,184,154,.25); }
 .social-color-input {
     width: 22px; height: 22px; border: none;
@@ -1173,7 +1173,7 @@ body.light .social-url-input,
 body.light .social-url-prefixed { border-color: rgba(100,80,50,.38); color: #2e241a; }
 body.light .ctrl-input-text::placeholder,
 body.light .social-url-input::placeholder,
-body.light .social-wa-input::placeholder { color: rgba(60,42,20,.45); }
+body.light .social-user-input::placeholder { color: rgba(60,42,20,.45); }
 body.light .social-url-prefix { color: rgba(60,42,20,.62); }
 body.light .seg-btn { border-color: rgba(100,80,50,.4); color: #5a4630; }
 body.light .seg-btn.active { background: #6b5135; border-color: #6b5135; color: #fff; }
@@ -1927,6 +1927,7 @@ body.light .pl { --ac: #6b5135; --on-ac: #fff; --tx: #2e241a; --mut: rgba(60,42,
 .pl-round > span { display: block; margin-bottom: 6px; font-size: .78rem; color: var(--mut); }
 .pl-round .pl-seg button { min-height: 32px; padding: 0 4px; font-size: .78rem; }
 
+.pl-round p { margin: 7px 0 0; font-size: .74rem; line-height: 1.4; color: var(--mut); }
 .pl-preview { margin-top: 14px; font-size: .78rem; line-height: 1.45; color: var(--mut); }
 .pl-preview.bad { color: #ef8089; }
 body.light .pl-preview.bad { color: #b3262f; }
@@ -1953,6 +1954,15 @@ body.light .pl-preview.bad { color: #b3262f; }
 .pl-chip:has(:checked) .pl-tick { display: block; }
 .pl-chip.fixed { cursor: default; border-color: var(--line); }
 @media (prefers-reduced-motion: reduce) { .pl *, .pl-switch::after { transition: none !important; } }
+/* Redes: prefijo en su propio recuadro y campos más cómodos */
+.social-url-prefixed { align-items: stretch; min-height: 34px; padding: 0; border-radius: 8px; overflow: hidden; font-size: .76rem; }
+.social-url-prefix { display: flex; align-items: center; padding: 0 8px; background: rgba(200,184,154,.1); border-right: 1px solid rgba(124,108,92,.3); color: rgba(221,208,187,.78); }
+.social-url-prefix:empty { display: none; }
+.social-url-prefixed .social-user-input { width: 0; padding: 0 8px; }
+.social-url-prefixed .social-user-input::placeholder { color: rgba(221,208,187,.4); }
+.social-email-input { min-height: 34px; padding: 0 8px; border-radius: 8px; font-size: .76rem; box-sizing: border-box; }
+body.light .social-url-prefix { background: rgba(100,80,50,.1); border-right-color: rgba(100,80,50,.25); color: #5a4630; }
+body.light .social-url-prefixed .social-user-input::placeholder { color: rgba(60,42,20,.5); }
 /* Función no incluida en el plan: se ve qué es, y el cartel se lee en los dos modos */
 .feature-locked { opacity: 1; }
 .feature-locked > * { opacity: .35; }

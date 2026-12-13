@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="./Css/menu-styles.css?v=35">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=37">
+    <link rel="stylesheet" href="styles.css?v=38">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -333,14 +333,15 @@
                         </div>
                         <div class="pl-quick" id="bpQuick" role="group" aria-label="Valores rápidos"></div>
                         <div class="pl-round" id="bpRoundRow">
-                            <span id="bpRoundLabel">Redondear a</span>
+                            <span id="bpRoundLabel">Dejar los precios en números redondos</span>
                             <div class="pl-seg" id="bpRound" role="group" aria-labelledby="bpRoundLabel">
-                                <button type="button" class="active" data-value="1" aria-pressed="true">No</button>
+                                <button type="button" class="active" data-value="1" aria-pressed="true">Exacto</button>
                                 <button type="button" data-value="10" aria-pressed="false">$10</button>
                                 <button type="button" data-value="50" aria-pressed="false">$50</button>
                                 <button type="button" data-value="100" aria-pressed="false">$100</button>
                                 <button type="button" data-value="500" aria-pressed="false">$500</button>
                             </div>
+                            <p id="bpRoundHelp"></p>
                         </div>
                         <div class="pl-preview" id="bpPreview" aria-live="polite"></div>
                         <button type="button" id="bpApply" class="pl-apply" disabled>Subir todos los precios</button>
@@ -428,10 +429,10 @@
     <script src="./Js/benefits-config.js?v=6"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="./Js/fonts.js?v=2"></script>
-    <script src="./Js/guide-steps.js?v=6"></script>
+    <script src="./Js/guide-steps.js?v=7"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="script.js?v=48"></script>
-    <script src="./Js/bulk-prices.js?v=2"></script>
+    <script src="script.js?v=49"></script>
+    <script src="./Js/bulk-prices.js?v=3"></script>
     <script src="./Js/pdf-menu-parser.js?v=1"></script>
     <script src="./Js/pdf-import.js?v=2"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>

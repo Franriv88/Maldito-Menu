@@ -16,6 +16,9 @@
     const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const QUICK = { percent: [5, 10, 15, 20], amount: [500, 1000, 1500, 2000] };   // valores de un toque
 
+    // En qué terminan los precios con cada redondeo
+    const ENDS = { 10: '0', 50: '00 o 50', 100: '00', 500: '000 o 500' };
+
     let undo = null;   // [{ input, before, after }] del último cambio
 
     function init() {
@@ -40,6 +43,12 @@
             btn.textContent = o.dir > 0 ? 'Subir todos los precios' : 'Bajar todos los precios';
             const changes = list.map(x => ({ ...x, next: newPrice(x.price, o) }));
             const bad = changes.filter(x => x.next <= 0);
+            // Qué hace el redondeo elegido, con un precio del menú que de verdad cambie al redondearse
+            const exact = x => newPrice(x.price, { ...o, step: 1 });
+            const r = o.value > 0 && !bad.length ? changes.find(x => exact(x) !== x.next) || changes[0] : null;
+            $('bpRoundHelp').textContent = o.step === 1
+                ? `Queda el resultado exacto del porcentaje${r ? `, por ejemplo ${money(exact(r))}` : ''}.`
+                : `Los precios terminan en ${ENDS[o.step]}${r && exact(r) !== r.next ? `: ${money(exact(r))} queda en ${money(r.next)}` : ''}.`;
             msg.classList.toggle('bad', !!(o.value > 0 && bad.length));
             btn.disabled = !(o.value > 0 && list.length && !bad.length);
             if (!list.length) msg.textContent = 'Todavía no hay productos con precio.';

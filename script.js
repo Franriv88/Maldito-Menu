@@ -16,23 +16,46 @@ const SOCIAL_NETS = {
 let footerSocials = [];
 let footerNoticeStyle = {};   // config/footer.noticeStyle: { bold, size: sm|md|lg|xl, color, bg }
 
-const SOCIAL_PLACEHOLDERS = {
-    instagram: 'https://instagram.com/tuusuario',
-    facebook:  'https://facebook.com/tupagina',
-    tiktok:    'https://tiktok.com/@tuusuario',
-    twitter:   'https://x.com/tuusuario',
-    youtube:   'https://youtube.com/@tucanal',
-    whatsapp:  'https://wa.me/5491112345678',
-    linkedin:  'https://linkedin.com/in/tuperfil',
-    email:     'contacto@turestaurante.com',
+// Parte fija del link de cada red: el usuario escribe solo su usuario y se guarda la URL completa.
+// site + sub = lo que se ve delante del campo; sub = lo que va entre el sitio y el usuario.
+const SOCIAL_LINKS = {
+    instagram: { site: 'instagram.com/', sub: '',    hosts: 'instagram\\.com',            hint: 'tuusuario' },
+    facebook:  { site: 'facebook.com/',  sub: '',    hosts: '(?:facebook|fb)\\.com',      hint: 'tupagina' },
+    tiktok:    { site: 'tiktok.com/',    sub: '@',   hosts: 'tiktok\\.com',               hint: 'tuusuario' },
+    twitter:   { site: 'x.com/',         sub: '',    hosts: '(?:x|twitter)\\.com',        hint: 'tuusuario' },
+    youtube:   { site: 'youtube.com/',   sub: '@',   hosts: 'youtube\\.com',              hint: 'tucanal' },
+    linkedin:  { site: 'linkedin.com/',  sub: 'in/', hosts: 'linkedin\\.com',             hint: 'tuperfil' },
+    whatsapp:  { site: 'wa.me/',         sub: '',    hosts: 'wa\\.me',                    hint: '5491112345678' },
 };
+
+// Separa lo guardado, escrito o pegado en { prefix, value }. Acepta «usuario», «@usuario» o el link completo.
+// Los links con otra forma no se pierden: youtube.com/channel/… y linkedin.com/company/… muestran solo el sitio
+// como prefijo, y los de otro dominio (vm.tiktok.com, bit.ly) quedan enteros, sin prefijo.
+function socialParts(network, raw) {
+    const n = SOCIAL_LINKS[network], s = String(raw || '').trim(), prefix = n.site + n.sub;
+    if (network === 'whatsapp') return { prefix, value: waNumber(s) };
+    const m = s.match(new RegExp(`^(?:https?://)?(?:(?!v[mt]\\.)[\\w-]+\\.)*${n.hosts}(?:/(.*))?$`, 'i'));
+    if (m) {
+        const path = (m[1] || '').replace(/#.*$/, '').replace(/^(?!profile\.php)([^?]*)\?.*$|^(profile\.php\?id=\d+).*$/, '$1$2').replace(/^\/+|\/+$/g, '');
+        if (!n.sub) return { prefix, value: path.replace(/^@/, '') };
+        if (path.startsWith(n.sub)) return { prefix, value: path.slice(n.sub.length).split('/')[0] };
+        return path ? { prefix: n.site, value: path } : { prefix, value: '' };
+    }
+    if (/^https?:\/\//i.test(s) || /^[\w-]+(\.[\w-]+)+\//.test(s)) return { prefix: '', value: s };
+    const value = s.replace(/^[@/]+/, '').replace(/\s+/g, '');
+    return { prefix: n.sub && value.includes('/') ? n.site : prefix, value };
+}
+
+// URL completa que se guarda (la que abre el menú público)
+function socialUrl(network, raw) {
+    if (!SOCIAL_LINKS[network]) return raw || '';
+    const { prefix, value } = socialParts(network, raw);
+    if (!value) return '';
+    return /^https?:\/\//i.test(value) ? value : `https://${prefix}${value}`;
+}
 
 // Email: el usuario escribe solo la dirección; se guarda como mailto:
 const emailFromUrl = url => String(url || '').replace(/^mailto:/i, '').trim();
-
-// WhatsApp: el prefijo https://wa.me/ es fijo; el usuario solo escribe el número.
-// Se guarda la URL completa, así el menú público no cambia.
-const WA_PREFIX = 'https://wa.me/';
 
 // Número (solo dígitos) a partir de lo guardado o pegado: wa.me/…, api.whatsapp.com/send?phone=…, "+54 9 11…"
 function waNumber(value) {
@@ -45,6 +68,19 @@ function socialSvg(network, color, size = 18) {
     const n = SOCIAL_NETS[network];
     if (!n) return '';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color || n.color}"><path d="${n.path}"/></svg>`;
+}
+
+// Campo «instagram.com/ | tuusuario»
+function socialField(s, i) {
+    const n = SOCIAL_LINKS[s.network];
+    if (!n) return '';
+    const { prefix, value } = socialParts(s.network, s.url), wa = s.network === 'whatsapp';
+    return `
+                <label class="social-url-prefixed" title="${wa ? 'Código de país + área + número, sin espacios ni el +. Ej: 54 9 11 1234-5678 → 5491112345678' : 'Escribí solo tu usuario, o pegá el link completo'}">
+                    <span class="social-url-prefix">${esc(prefix)}</span>
+                    <input class="social-user-input" data-idx="${i}" value="${esc(value)}" placeholder="${n.hint}"
+                           aria-label="${SOCIAL_NETS[s.network].label}" autocomplete="${wa ? 'tel' : 'off'}" autocapitalize="off" spellcheck="false"${wa ? ' inputmode="tel"' : ''}>
+                </label>`;
 }
 
 function renderSocialsEditor() {
@@ -60,35 +96,27 @@ function renderSocialsEditor() {
             <div class="social-row" draggable="true" data-idx="${i}">
                 <span class="social-drag">${licon('grip-vertical', 14)}</span>
                 ${socialSvg(s.network, s.color, 16)}
-                ${s.network === 'whatsapp' ? `
-                <label class="social-url-prefixed" title="Código de país + área + número, sin espacios ni el +. Ej: 54 9 11 1234-5678 → 5491112345678">
-                    <span class="social-url-prefix">${WA_PREFIX}</span>
-                    <input class="social-wa-input" data-idx="${i}" value="${esc(waNumber(s.url))}"
-                           inputmode="tel" autocomplete="tel" placeholder="5491112345678">
-                </label>` : s.network === 'email' ? `
+                ${s.network === 'email' ? `
                 <input class="social-url-input social-email-input" data-idx="${i}" value="${esc(emailFromUrl(s.url))}"
-                       type="email" inputmode="email" autocomplete="email" placeholder="${SOCIAL_PLACEHOLDERS.email}">` : `
-                <input class="social-url-input" data-idx="${i}" value="${esc(s.url || '')}"
-                       placeholder="${SOCIAL_PLACEHOLDERS[s.network] || 'https://...'}">`}
+                       type="email" inputmode="email" autocomplete="email" aria-label="Email" placeholder="contacto@turestaurante.com">` : socialField(s, i)}
                 <input type="color" class="social-color-input" data-idx="${i}" value="${s.color || SOCIAL_NETS[s.network]?.color || '#c8b89a'}">
                 <button class="social-remove-btn" data-idx="${i}">${licon('x', 13)}</button>
             </div>`).join('');
 
         // Eventos en la lista
-        container.querySelectorAll('.social-url-input:not(.social-email-input)').forEach(inp => {
-            inp.addEventListener('input', e => { footerSocials[+e.target.dataset.idx].url = e.target.value; });
+        container.querySelectorAll('.social-user-input').forEach(inp => {
+            inp.addEventListener('input', () => {
+                const s = footerSocials[+inp.dataset.idx], { prefix, value } = socialParts(s.network, inp.value);
+                if (inp.value !== value) inp.value = value;   // pegó el link completo o escribió la @
+                inp.previousElementSibling.textContent = prefix;
+                // Con el prefijo del sitio solo (youtube.com/channel/…) hay que armar el link con él
+                s.url = value ? (prefix ? `https://${prefix}${value}` : socialUrl(s.network, value)) : '';
+            });
         });
         container.querySelectorAll('.social-email-input').forEach(inp => {
             inp.addEventListener('input', e => {
                 const email = emailFromUrl(e.target.value);
                 footerSocials[+e.target.dataset.idx].url = email ? `mailto:${email}` : '';
-            });
-        });
-        container.querySelectorAll('.social-wa-input').forEach(inp => {
-            inp.addEventListener('input', e => {
-                const digits = waNumber(e.target.value); // también acepta pegar el link completo o "+54 9 11 …"
-                if (e.target.value !== digits) e.target.value = digits;
-                footerSocials[+e.target.dataset.idx].url = digits ? WA_PREFIX + digits : '';
             });
         });
         container.querySelectorAll('.social-color-input').forEach(inp => {
@@ -1795,7 +1823,7 @@ async function guardarMenu() {
             notice:  document.getElementById('cfg-footerNotice')?.value.trim()  || '',
             noticeStyle: footerNoticeStyle,
             address: document.getElementById('cfg-footerAddress')?.value.trim() || '',
-            socials: footerSocials.map(s => ({ network: s.network, url: s.url || '', color: s.color || SOCIAL_NETS[s.network]?.color || '#c8b89a' }))
+            socials: footerSocials.map(s => ({ network: s.network, url: socialUrl(s.network, s.url), color: s.color || SOCIAL_NETS[s.network]?.color || '#c8b89a' }))
         });
         setSaveBtnState('saved');
         document.dispatchEvent(new Event('menusaved'));
