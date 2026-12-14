@@ -219,9 +219,6 @@
         .co-modal-actions{display:flex;gap:.6rem;margin-top:1rem}
         .co-modal-actions .btn-pay{flex:1.4}
         .co-link{background:none;border:none;padding:0;margin-left:.3rem;color:#e06070;text-decoration:underline;cursor:pointer;font:inherit;font-size:.78rem}
-        .co-email{display:flex;flex-direction:column;gap:.3rem;margin:.6rem 0 0;font-size:.78rem;color:rgba(200,184,154,.7)}
-        .co-email input{background:#0f0f0f;border:1px solid rgba(200,184,154,.25);border-radius:8px;color:#ede4d8;padding:.6rem .8rem;font:1rem 'Inter',sans-serif}
-        .co-email small{color:rgba(200,184,154,.45);font-size:.7rem}
         .co-error{color:#e06070;font-size:.78rem;margin:.4rem 0 0}
         .co-error:empty{display:none}
         .co-modal-actions .btn-plain{flex:1.4}
@@ -289,9 +286,7 @@
     body.light .co-pending a { color: #6b5135; }
     body.light .co-modal { background: rgba(40,28,14,.45); }
     body.light .co-modal-box { background: #fffdf9; border-color: rgba(100,80,50,.2); box-shadow: 0 24px 60px rgba(40,28,14,.3); }
-    body.light .co-modal-box p, body.light .co-email { color: #4a3a28; }
-    body.light .co-email input { background: #fff; border-color: rgba(100,80,50,.3); color: #2e241a; }
-    body.light .co-email small { color: rgba(60,42,20,.55); }
+    body.light .co-modal-box p { color: #4a3a28; }
     body.light .co-modal-cancel { border-color: rgba(100,80,50,.35); color: #4a3a28; }
     body.light .co-error, body.light .co-link { color: #b8382c; }
     .co-parts { display: block; margin: .35rem 0 .5rem; }
@@ -726,7 +721,7 @@ auth.onAuthStateChanged(async user => {
             const answer = await (isUpgrade ? confirmUpgrade(q) : confirmSubscription(q));
             if (!answer) return;
             btn.disabled = true; btn.textContent = 'Redirigiendo...';
-            const r = await callFn(fn, { planId, period, ...(answer.payerEmail && { payerEmail: answer.payerEmail }) });
+            const r = await callFn(fn, { planId, period });
             if (r.applied) { alert(`Listo: ya tenés el plan ${r.plan}.`); window.location.href = './dashboard.html'; return; }
             if (r.changed) { alert(`Listo: desde el ${fecha(r.startsAt)} el débito automático pasa a ${money(r.amount)} por el plan ${r.plan}.`); window.location.href = './dashboard.html'; return; }
             window.location.href = r.url;
@@ -800,14 +795,8 @@ auth.onAuthStateChanged(async user => {
             `<p>Se cobra automáticamente con tu tarjeta:</p>
              <div class="co-amount">${money(q.amount)} <small style="font-size:1rem">${q.discount ? 'primer cobro' : `cada ${periodWord(q.period)}`}</small></div>
              ${afterDiscount(q)}${lostFeatures(q)}${extraRestaurants(q)}<p>Primer cobro: ${when}. Podés cancelar la renovación cuando quieras.</p>
-             <label class="co-email">Email de tu cuenta de Mercado Pago
-                <input id="cmPayerEmail" type="email" autocomplete="email" value="${esc(auth.currentUser?.email || '')}">
-                <small>Tiene que ser el mismo con el que entrás a Mercado Pago.</small></label>
-             <p class="co-error" id="cmError"></p>`, MP_BTN);
-        if (!ok) return null;
-        const email = document.getElementById('cmPayerEmail').value.trim();
-        if (!/^[^@\s]+@[^@\s]+[.][^@\s]+$/.test(email)) { alert('Revisá el email de tu cuenta de Mercado Pago.'); return null; }
-        return { payerEmail: email };
+             <p>Podés pagar con <b>cualquier cuenta de Mercado Pago</b>: no hace falta que tenga el mismo email que tu cuenta de Cubierto.</p>`, MP_BTN);
+        return ok ? {} : null;
     }
 
     async function cancelAutoRenew() {

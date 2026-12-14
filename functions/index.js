@@ -324,10 +324,13 @@ exports.createPayment = onRequest(
 
 // ══════════════════════════════════════════════════════════════
 //  COBRO AUTOMÁTICO — Mercado Pago Suscripciones (preapproval)
-//  billingSubs/{id}: { uid, preapprovalId, tierId, period, amount, startAt, status }
+//  Cada alta crea un plan propio en MP (preapproval_plan) y el cliente lo autoriza con la cuenta de MP que quiera:
+//  POST /preapproval exige payer_email y solo deja pagar a la cuenta de MP con ese mismo email.
+//  billingSubs/{id}: { uid, planMpId, preapprovalId (recién al autorizar), tierId, period, amount, startAt, status }
 //  users/{uid}.subscription.billing: { subId, preapprovalId, status, tierId, period, amount,
 //                                      lastChargeAt, lastFailureAt }
-//  external_reference del preapproval = "uid|s|billingSubId"
+//  El preapproval se vincula por preapproval_plan_id = planMpId. Los anteriores a dic 2026 (sin plan) traen
+//  external_reference = "uid|s|billingSubId"
 //  - Cada cobro aprobado extiende paidUntil un período (desde el vencimiento anterior).
 //  - Downgrade con el mismo período: solo cambia el monto del próximo débito.
 //  - Cambio de período: suscripción nueva que arranca al terminar lo pagado; al autorizarla
@@ -340,6 +343,33 @@ const tsMs      = v => v?.toMillis?.() || 0;
 const mpGetPreapproval    = async id => (await axios.get(`${MP_API}/preapproval/${encodeURIComponent(id)}`, { headers: mpHeaders() })).data;
 const mpUpdatePreapproval = async (id, body) => (await axios.put(`${MP_API}/preapproval/${encodeURIComponent(id)}`, body, { headers: mpHeaders() })).data;
 
+// Cambia el monto de los próximos débitos. Si MP no lo acepta en una suscripción creada desde un plan, se cambia
+// en el plan (es solo de ese cliente) y se verifica que la suscripción haya quedado con el monto nuevo.
+async function mpSetAmount({ preapprovalId, planMpId }, amount) {
+    const body = { auto_recurring: { transaction_amount: amount, currency_id: "ARS" } };
+    const done = pre => Math.abs(Number(pre?.auto_recurring?.transaction_amount) - amount) < 0.01;
+    let failure = null;
+    try { if (done(await mpUpdatePreapproval(preapprovalId, body)) || done(await mpGetPreapproval(preapprovalId))) return; }
+    catch (err) { failure = err; if (!planMpId) throw err; }
+    if (planMpId) {
+        await axios.put(`${MP_API}/preapproval_plan/${encodeURIComponent(planMpId)}`, body, { headers: mpHeaders() });
+        if (done(await mpGetPreapproval(preapprovalId))) return;
+    }
+    throw failure || new Error(`MP no aplicó el monto ${amount} en ${preapprovalId}`);
+}
+
+// billingSubs que corresponde a un preapproval de MP (null si no es de Cubierto)
+async function findBillingSub(pre) {
+    const [uid, tag, subId] = String(pre.external_reference || "").split("|");
+    if (tag === "s" && uid && subId) {
+        const s = await db.collection("billingSubs").doc(subId).get();
+        if (s.exists && s.data().uid === uid) return s;
+    }
+    const by = async (field, value) => value
+        ? (await db.collection("billingSubs").where(field, "==", String(value)).limit(1).get()).docs[0] || null : null;
+    return await by("preapprovalId", pre.id) || await by("planMpId", pre.preapproval_plan_id);
+}
+
 // Deja el próximo débito en MP con el plan y el precio que corresponden: después de una mejora, al canjear un cupón
 // y después de cada cobro (cuando se termina un descuento, vuelve al precio normal). Se puede llamar de más.
 async function syncBillingAmount(uid) {
@@ -349,7 +379,7 @@ async function syncBillingAmount(uid) {
     if (!n) return;
     const b = sub.billing;
     if (n.amount !== b.amount) {
-        await mpUpdatePreapproval(b.preapprovalId, { auto_recurring: { transaction_amount: n.amount, currency_id: "ARS" } });
+        await mpSetAmount(b, n.amount);
     }
     const fields = {};
     if (n.amount !== b.amount || n.tier.id !== b.tierId || !b.monthlyPrice) {
@@ -368,16 +398,26 @@ async function trySyncBilling(uid) {
 
 // La suscripción de MP cambió de estado (autorizada, pausada, cancelada)
 async function applyPreapproval(pre) {
-    const [uid, tag, subId] = String(pre.external_reference || "").split("|");
-    if (tag !== "s" || !uid || !subId) return { ok: false, reason: "no_es_de_cubierto" };
+    const found = await findBillingSub(pre);
+    if (!found) return { ok: false, reason: "no_es_de_cubierto" };
+    const subId   = found.id, uid = found.data().uid;
     const bsRef   = db.collection("billingSubs").doc(subId);
     const userRef = db.collection("users").doc(uid);
     let cancelOld = null;
     const result = await db.runTransaction(async tx => {
         const [bs, us] = await Promise.all([tx.get(bsRef), tx.get(userRef)]);
-        if (!bs.exists || bs.data().uid !== uid || !us.exists) return { ok: false, reason: "suscripcion_desconocida" };
-        const d = bs.data(), sub = us.data().subscription || {}, b = sub.billing || {};
         const status = String(pre.status || "");
+        // Autorizó el link de una cuenta que ya se eliminó: se corta para que MP no le cobre
+        if (!bs.exists || !us.exists || bs.data().accountDeleted) {
+            cancelOld = status === "authorized" ? pre.id : null;
+            return { ok: false, reason: "suscripcion_desconocida" };
+        }
+        const d = bs.data(), sub = us.data().subscription || {}, b = sub.billing || {};
+        // El link del plan se puede abrir más de una vez: vale una sola suscripción autorizada por alta
+        if (d.preapprovalId && d.preapprovalId !== pre.id && (d.status === "authorized" || status !== "authorized")) {
+            cancelOld = status === "authorized" ? pre.id : null;
+            return { ok: true, duplicate: true, status: d.status };
+        }
         tx.set(bsRef, { status, preapprovalId: pre.id, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
 
         if (status === "authorized") {
@@ -386,7 +426,7 @@ async function applyPreapproval(pre) {
             const e   = effectiveSub(sub, now);
             if (b.preapprovalId && b.preapprovalId !== pre.id && b.status === "authorized") cancelOld = b.preapprovalId;
             const fields = { billing: {
-                provider: "mp", subId, preapprovalId: pre.id, status: "authorized",
+                provider: "mp", subId, preapprovalId: pre.id, planMpId: d.planMpId || null, status: "authorized",
                 tierId: d.tierId, period: d.period, amount: d.amount, startAt: d.startAt,
                 monthlyPrice: d.monthlyPrice || null, periodDiscount: d.periodDiscount || 0,
                 authorizedAt: FieldValue.serverTimestamp(), lastFailureAt: FieldValue.delete(),
@@ -417,7 +457,7 @@ async function applyPreapproval(pre) {
         return { ok: true, status };
     });
     if (cancelOld) await mpUpdatePreapproval(cancelOld, { status: "cancelled" }).catch(err => console.warn("No se pudo cancelar la suscripción anterior", cancelOld, err.response?.data || err.message));
-    if (result.ok && result.status === "authorized") result.syncFailed = !(await trySyncBilling(uid));
+    if (result.ok && !result.duplicate && result.status === "authorized") result.syncFailed = !(await trySyncBilling(uid));
     return result;
 }
 
@@ -428,6 +468,11 @@ async function applyRecurringCharge({ subId, preapprovalId, paymentId, amount })
     if ((!bs || !bs.exists) && preapprovalId) {
         const q = await db.collection("billingSubs").where("preapprovalId", "==", String(preapprovalId)).limit(1).get();
         bs = q.docs[0] || null;
+    }
+    // El aviso del cobro puede llegar antes que el de la autorización: se vincula ahora
+    if ((!bs || !bs.exists) && preapprovalId) {
+        const pre = await mpGetPreapproval(preapprovalId).catch(err => { if (err.response?.status === 404) return null; throw err; });
+        if (pre) { await applyPreapproval(pre); bs = await findBillingSub(pre); }
     }
     if (!bs || !bs.exists) {
         await db.collection("unmatchedPayments").doc(String(paymentId)).set({
@@ -485,7 +530,7 @@ async function markChargeFailure(preapprovalId) {
 }
 
 // ── Suscribirse / cambiar de plan con débito automático ──────
-// Body: { planId, period, payerEmail?, preview? }
+// Body: { planId, period, preview? }
 //  - Mejora (nivel más caro): se rechaza acá → createPayment cobra la diferencia.
 //  - Ya tiene débito automático con el mismo período: solo cambia el monto del próximo débito.
 //  - Si no: suscripción nueva en MP que arranca ya, al terminar la prueba o al terminar lo pagado.
@@ -529,7 +574,7 @@ exports.subscribe = onRequest(
             if (req.body?.preview) { res.json(summary); return; }
             const sameAsNow = tierId === e.planType && periodId === e.period;
             try {
-                await mpUpdatePreapproval(b.preapprovalId, { auto_recurring: { transaction_amount: amount, currency_id: "ARS" } });
+                await mpSetAmount(b, amount);
             } catch (err) {
                 console.error("MP update preapproval:", err.response?.data || err.message);
                 res.status(502).json({ error: "No se pudo cambiar el plan en Mercado Pago. Intentá de nuevo." }); return;
@@ -549,33 +594,30 @@ exports.subscribe = onRequest(
         const summary = { mode: "subscribe", plan: q.tier.label, period: periodId, ...price, months, startsAt, firstChargeNow: startsAt < now + 10 * 60 * 1000 };
         if (req.body?.preview) { res.json(summary); return; }
 
-        const payerEmail = String(req.body?.payerEmail || user.email || "").trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+[.][^@\s]+$/.test(payerEmail)) { res.status(400).json({ error: "Ingresá el email de tu cuenta de Mercado Pago." }); return; }
-
         const bsRef = db.collection("billingSubs").doc();
         try {
             const periodLabel = PERIODS_DEFAULT[periodId].label.toLowerCase();
-            const { data: pre } = await axios.post(`${MP_API}/preapproval`, {
+            // Un plan no admite fecha de inicio: la espera va como días sin cobro. Se redondea para arriba, así nunca
+            // se cobra antes de que termine la prueba o lo ya pagado (lo que se pase lo cubre la gracia).
+            const waitDays = summary.firstChargeNow ? 0 : Math.ceil((startsAt - now) / DAY_MS);
+            const { data: plan } = await axios.post(`${MP_API}/preapproval_plan`, {
                 reason: `Cubierto — Plan ${q.tier.label} (${periodLabel})`,
-                external_reference: `${user.uid}|s|${bsRef.id}`,
-                payer_email: payerEmail,
                 auto_recurring: {
                     frequency: months, frequency_type: "months",
-                    start_date: new Date(startsAt).toISOString(),
                     transaction_amount: amount, currency_id: "ARS",
+                    ...(waitDays && { free_trial: { frequency: waitDays, frequency_type: "days" } }),
                 },
                 back_url: `${APP_URL}/checkout.html?sub=${bsRef.id}`,
-                status: "pending",
             }, { headers: mpHeaders() });
             await bsRef.set({
-                uid: user.uid, preapprovalId: pre.id, tierId, period: periodId, amount, payerEmail, ...agreed,
+                uid: user.uid, planMpId: plan.id, tierId, period: periodId, amount, ...agreed,
                 discountCode: price.discount?.code || null,
-                startAt: Timestamp.fromMillis(startsAt), status: pre.status || "pending", createdAt: FieldValue.serverTimestamp(),
+                startAt: Timestamp.fromMillis(startsAt), status: "pending", createdAt: FieldValue.serverTimestamp(),
             });
-            res.json({ url: pre.init_point, ...summary });
+            res.json({ url: plan.init_point, ...summary });
         } catch (err) {
-            console.error("MP preapproval:", err.response?.data || err.message);
-            res.status(502).json({ error: "No se pudo iniciar la suscripción en Mercado Pago. Revisá que el email sea el de tu cuenta de Mercado Pago e intentá de nuevo." });
+            console.error("MP preapproval_plan:", JSON.stringify(err.response?.data || err.message));
+            res.status(502).json({ error: "No se pudo iniciar la suscripción en Mercado Pago. Intentá de nuevo en unos minutos." });
         }
     }
 );
@@ -591,8 +633,16 @@ exports.checkSubscription = onRequest(
         const bs = await db.collection("billingSubs").doc(String(req.body?.subId || "_")).get();
         if (!bs.exists || bs.data().uid !== user.uid) { res.status(404).json({ error: "Suscripción no encontrada" }); return; }
         try {
-            const pre = await mpGetPreapproval(bs.data().preapprovalId);
-            const result = await applyPreapproval(pre);
+            const { planMpId } = bs.data();
+            let preId = bs.data().preapprovalId;
+            if (planMpId && bs.data().status !== "authorized") {
+                const { data } = await axios.get(`${MP_API}/preapproval/search?preapproval_plan_id=${encodeURIComponent(planMpId)}&limit=20`, { headers: mpHeaders() });
+                const mine = (data.results || []).filter(p => p.preapproval_plan_id === planMpId);
+                preId = (mine.find(p => p.status === "authorized") || mine[0])?.id || preId;
+            }
+            // Todavía no figura en MP: lo confirma el webhook
+            const pre = preId ? await mpGetPreapproval(preId) : { status: "pending" };
+            const result = preId ? await applyPreapproval(pre) : { ok: false };
             const cfg = await getPlanConfig();
             res.json({ status: pre.status, ok: !!result.ok, plan: cfg.tiers.find(t => t.id === bs.data().tierId)?.label || bs.data().tierId,
                        period: bs.data().period, amount: bs.data().amount, startsAt: tsMs(bs.data().startAt) });

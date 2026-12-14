@@ -46,20 +46,34 @@ const fakeDb = {
 };
 
 // ── Mercado Pago simulado ──
-const mp = { pre: {}, pay: {}, prefs: [], failPut: false };
+const mp = { pre: {}, plan: {}, pay: {}, prefs: [], failPut: false, planOnly: false };
 axios.post = async (url, body) => {
-    if (url.endsWith("/preapproval")) { const id = "pre" + (Object.keys(mp.pre).length + 1); mp.pre[id] = { id, ...body, status: "pending" }; return { data: { id, init_point: "mp://" + id, status: "pending" } }; }
+    if (url.endsWith("/preapproval_plan")) { const id = "plan" + (Object.keys(mp.plan).length + 1); mp.plan[id] = { id, ...body }; return { data: { id, init_point: "mp://" + id } }; }
     if (url.endsWith("/checkout/preferences")) { mp.prefs.push(body); return { data: { init_point: "mp://pref" } }; }
     throw new Error("POST " + url);
 };
 axios.put = async (url, body) => {
     if (mp.failPut) throw new Error("MP caído");
+    if (url.includes("/preapproval_plan/")) {
+        const id = url.split("/").pop(), n = body.auto_recurring.transaction_amount;
+        for (const p of Object.values(mp.pre)) if (p.preapproval_plan_id === id) p.auto_recurring.transaction_amount = n;
+        return { data: {} };
+    }
+    if (mp.planOnly && body.auto_recurring) throw new Error("monto definido por el plan");
     const p = mp.pre[url.split("/").pop()];
     if (body.status) p.status = body.status;
     if (body.auto_recurring) Object.assign(p.auto_recurring, body.auto_recurring);
     return { data: p };
 };
-axios.get = async url => { const id = url.split("/").pop(); return { data: url.includes("/preapproval/") ? mp.pre[id] : mp.pay[id] }; };
+// El cliente autoriza el link del plan con su cuenta de MP: recién ahí existe la suscripción (sin external_reference)
+function authorize(planId) {
+    const id = "pre" + (Object.keys(mp.pre).length + 1), { reason, auto_recurring } = mp.plan[planId];
+    mp.pre[id] = { id, preapproval_plan_id: planId, reason, auto_recurring: { ...auto_recurring }, status: "authorized", payer_email: "otro@mail.com" };
+    return id;
+}
+axios.get = async url => {
+    if (url.includes("/preapproval/search")) return { data: { results: Object.values(mp.pre).filter(p => p.preapproval_plan_id === new URL(url).searchParams.get("preapproval_plan_id")) } };
+    const id = url.split("/").pop(); return { data: url.includes("/preapproval/") ? mp.pre[id] : mp.pay[id] }; };
 
 const load = Module._load;
 Module._load = function (name, ...r) {
@@ -89,7 +103,7 @@ const PLANS = {
 };
 function reset() {
     store.clear(); NOW = Date.UTC(2027, 2, 1, 12); payN = 1000;
-    Object.assign(mp, { pre: {}, pay: {}, prefs: [], failPut: false });
+    Object.assign(mp, { pre: {}, plan: {}, pay: {}, prefs: [], failPut: false, planOnly: false });
     store.set("appConfig/plans", structuredClone(PLANS));
     store.set("appConfig/coupons", { list: [
         { code: "LANZA30", type: "discount", percent: 30, duration: { value: 6, unit: "months" }, usesMax: 2, usesCount: 0, active: true },
@@ -103,7 +117,7 @@ let payN = 1000;
 // MP cobra el débito: usa el monto que tenga la suscripción en ese momento
 async function charge(preId) {
     const id = String(++payN), p = mp.pre[preId], amount = p.auto_recurring.transaction_amount;
-    mp.pay[id] = { id, status: "approved", transaction_amount: p.auto_recurring.transaction_amount, external_reference: p.external_reference, payer: {} };
+    mp.pay[id] = { id, status: "approved", transaction_amount: p.auto_recurring.transaction_amount, external_reference: p.external_reference, metadata: { preapproval_id: preId }, payer: {} };
     const r = await hook("payment", id);
     return { id, amount, code: r.code };
 }
@@ -111,7 +125,7 @@ async function subscribe(planId, period = "monthly") {
     const r = await call("subscribe", "ana", { planId, period });
     assert.equal(r.code, 200, JSON.stringify(r.body));
     if (r.body.changed) return null;
-    const id = Object.keys(mp.pre).pop(); mp.pre[id].status = "authorized";
+    const id = authorize(r.body.url.replace("mp://", ""));
     assert.equal((await hook("subscription_preapproval", id)).code, 200);
     return id;
 }
@@ -310,4 +324,56 @@ test("si subís los precios, quien ya está suscripto conserva el suyo", async (
     store.get("appConfig/plans").tiers[0].monthlyPrice = 25000;
     NOW = at(sub("ana").paidUntil); await charge(id);
     assert.equal(mp.pre[id].auto_recurring.transaction_amount, 18000);
+});
+
+test("se puede pagar con cualquier cuenta de MP: no se manda ningún email y la espera va en días sin cobro", async () => {
+    reset();
+    const r = await call("subscribe", "ana", { planId: "std", period: "monthly" });
+    assert.ok(!JSON.stringify(mp.plan.plan1).includes("@")); assert.equal(mp.plan.plan1.auto_recurring.free_trial, undefined);
+    const subId = new URL(mp.plan.plan1.back_url).searchParams.get("sub");
+    assert.equal((await call("checkSubscription", "ana", { subId })).body.status, "pending");   // volvió sin autorizar
+    authorize(r.body.url.replace("mp://", ""));
+    assert.equal((await call("checkSubscription", "ana", { subId })).body.status, "authorized");
+    assert.equal(sub("ana").billing.preapprovalId, "pre1"); assert.equal(sub("ana").planType, "std");
+    reset(); await call("startTrial", "ana"); NOW += 3.5 * DAY;
+    await call("subscribe", "ana", { planId: "std", period: "monthly" });
+    assert.deepEqual(mp.plan.plan1.auto_recurring.free_trial, { frequency: 11, frequency_type: "days" });
+});
+
+test("si el aviso del cobro llega antes que el de la autorización, se aplica igual y una sola vez", async () => {
+    reset();
+    await call("subscribe", "ana", { planId: "std", period: "monthly" });
+    const id = authorize("plan1"); await charge(id);
+    assert.equal(sub("ana").billing.status, "authorized"); const end = at(sub("ana").paidUntil);
+    assert.ok(end >= addMonths(NOW, 1) && end < addMonths(NOW, 1) + DAY);
+    await hook("subscription_preapproval", id); await hook("payment", String(payN));
+    assert.equal(at(sub("ana").paidUntil), end);
+    assert.equal([...store.keys()].some(k => k.startsWith("unmatchedPayments/")), false);
+});
+
+test("link autorizado dos veces o de una cuenta eliminada: la suscripción de más se cancela", async () => {
+    reset();
+    const a = await subscribe("std"), dup = authorize("plan1");
+    await hook("subscription_preapproval", dup);
+    assert.deepEqual([mp.pre[a].status, mp.pre[dup].status, sub("ana").billing.preapprovalId], ["authorized", "cancelled", a]);
+    await hook("subscription_preapproval", dup);   // aviso de esa cancelación: no toca la buena
+    assert.equal(sub("ana").billing.status, "authorized");
+    reset(); await call("subscribe", "ana", { planId: "std", period: "monthly" }); store.delete("users/ana");
+    const late = authorize("plan1"); await hook("subscription_preapproval", late);
+    assert.equal(mp.pre[late].status, "cancelled");
+});
+
+test("si MP no deja cambiar el monto en la suscripción, se cambia en su plan", async () => {
+    reset(); mp.planOnly = true;
+    const id = await subscribe("ult"); await charge(id);
+    await subscribe("bas");
+    assert.equal(mp.pre[id].auto_recurring.transaction_amount, 18000); assert.equal(sub("ana").scheduled.planType, "bas");
+});
+
+test("las suscripciones anteriores (sin plan, por external_reference) siguen funcionando", async () => {
+    reset();
+    store.set("billingSubs/old", { uid: "ana", preapprovalId: "preOld", tierId: "bas", period: "monthly", amount: 18000, startAt: Timestamp.fromMillis(NOW), status: "pending" });
+    mp.pre.preOld = { id: "preOld", external_reference: "ana|s|old", status: "authorized", auto_recurring: { transaction_amount: 18000 } };
+    await hook("subscription_preapproval", "preOld"); await charge("preOld");
+    assert.equal(sub("ana").planType, "bas"); assert.equal(sub("ana").status, "active");
 });

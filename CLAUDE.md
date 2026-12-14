@@ -293,7 +293,10 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
 
 - **Débito automático** (Mercado Pago Suscripciones / preapproval): altas, renovaciones, downgrades y cambios de
   período van por `subscribe` (con `preview: true` solo cotiza). `billingSubs/{id}` + `subscription.billing`;
-  `external_reference = "uid|s|billingSubId"`. Cada débito aprobado (`applyRecurringCharge`, idempotente por
+  cada alta crea un `preapproval_plan` propio y se vincula por `billingSubs.planMpId` = `preapproval_plan_id`: así el
+  cliente paga con **cualquier cuenta de MP** (no volver a POST /preapproval: exige `payer_email` y MP rechaza a quien
+  entra con otro email). La espera hasta el primer débito va como `free_trial` en días. Las suscripciones viejas se
+  vinculan por `external_reference = "uid|s|billingSubId"`. Cada débito aprobado (`applyRecurringCharge`, idempotente por
   `processedPayments/{paymentId}`) extiende `paidUntil` un período. Downgrade con el mismo período = PUT del monto
   del preapproval (rige el próximo débito); cambio de período = preapproval nuevo que arranca al terminar lo pagado
   (al autorizarse se cancela el anterior). Débito fallido → `billing.lastFailureAt`, **5 días de gracia** (GRACE_MS /
