@@ -295,7 +295,8 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
   período van por `subscribe` (con `preview: true` solo cotiza). `billingSubs/{id}` + `subscription.billing`;
   cada alta crea un `preapproval_plan` propio y se vincula por `billingSubs.planMpId` = `preapproval_plan_id`: así el
   cliente paga con **cualquier cuenta de MP** (no volver a POST /preapproval: exige `payer_email` y MP rechaza a quien
-  entra con otro email). La espera hasta el primer débito va como `free_trial` en días. Las suscripciones viejas se
+  entra con otro email). La espera hasta el primer débito va como `free_trial` en días, que MP cuenta
+  desde que se autoriza: si autoriza tarde, `firstChargeAt` corre la prueba/vencimiento hasta ese cobro (1 vez por cuenta, ≤ 15 días; si no, se cancela el link). Las suscripciones viejas se
   vinculan por `external_reference = "uid|s|billingSubId"`. Cada débito aprobado (`applyRecurringCharge`, idempotente por
   `processedPayments/{paymentId}`) extiende `paidUntil` un período. Downgrade con el mismo período = PUT del monto
   del preapproval (rige el próximo débito); cambio de período = preapproval nuevo que arranca al terminar lo pagado

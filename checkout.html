@@ -471,7 +471,7 @@ auth.onAuthStateChanged(async user => {
             msg.textContent = 'Estamos confirmando la autorización con Mercado Pago. En unos minutos vas a ver tu plan en el panel.';
         } else {
             title.textContent = 'La suscripción no se completó';
-            msg.textContent = 'No se autorizó el débito automático. Podés intentarlo nuevamente.';
+            msg.textContent = r.status === 'expired' ? 'El link de pago era viejo y lo cancelamos: no se te cobró nada. Elegí tu plan de nuevo.' : 'No se autorizó el débito automático. Podés intentarlo nuevamente.';
             document.getElementById('successIcon').innerHTML = licon('x-circle', 48);
             document.getElementById('successIcon').style.color = '#e06070';
             document.getElementById('redirectMsg').textContent = 'Volviendo al selector de planes...';

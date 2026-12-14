@@ -396,6 +396,17 @@ async function trySyncBilling(uid) {
     catch (err) { console.error("syncBillingAmount", uid, JSON.stringify(err.response?.data || err.message)); return false; }
 }
 
+// Cuándo es el primer débito de una suscripción recién autorizada. MP cuenta los días sin cobro desde que el cliente
+// autoriza: si volvió a un link generado días antes, cobra más tarde de lo previsto (late).
+const LATE_MAX_MS = 15 * DAY_MS;   // hasta cuánto se le mantiene el plan mientras llega ese cobro
+function firstChargeAt(pre, d, now) {
+    const planned = tsMs(d.startAt);
+    if (d.waitDays == null) return { at: planned, late: false };
+    const next = Date.parse(pre.next_payment_date || ""), max = now + d.waitDays * DAY_MS;
+    const at   = d.waitDays && next > now && next < max + DAY_MS ? next : max;
+    return at - planned > 1.5 * DAY_MS ? { at, late: true } : { at: planned, late: false };
+}
+
 // La suscripción de MP cambió de estado (autorizada, pausada, cancelada)
 async function applyPreapproval(pre) {
     const found = await findBillingSub(pre);
@@ -424,28 +435,42 @@ async function applyPreapproval(pre) {
             if (b.subId === subId && b.status === "authorized") return { ok: true, already: true, status };
             const now = Date.now();
             const e   = effectiveSub(sub, now);
+            const first = firstChargeAt(pre, d, now), startAt = Timestamp.fromMillis(first.at);
+            // Autorizó tarde: se le mantiene el plan hasta ese cobro (una vez por cuenta y hasta 15 días). Si falta
+            // más, el link ya no sirve: se cancela y elige el plan de nuevo
+            const coveredUntil = e.trial ? e.trialEndsAt : e.active && !e.pastDue ? e.paidUntil : now;
+            const extend = first.late && d.waitDays > 0 && first.at > coveredUntil;
+            if (extend && (sub.lateStartAt || first.at - coveredUntil > LATE_MAX_MS)) {
+                cancelOld = pre.id;
+                tx.set(bsRef, { status: "cancelled" }, { merge: true });
+                return { ok: false, expired: true, reason: "link_vencido" };
+            }
+            if (first.late) tx.set(bsRef, { startAt }, { merge: true });
             if (b.preapprovalId && b.preapprovalId !== pre.id && b.status === "authorized") cancelOld = b.preapprovalId;
             const fields = { billing: {
                 provider: "mp", subId, preapprovalId: pre.id, planMpId: d.planMpId || null, status: "authorized",
-                tierId: d.tierId, period: d.period, amount: d.amount, startAt: d.startAt,
+                tierId: d.tierId, period: d.period, amount: d.amount, startAt,
                 monthlyPrice: d.monthlyPrice || null, periodDiscount: d.periodDiscount || 0,
                 authorizedAt: FieldValue.serverTimestamp(), lastFailureAt: FieldValue.delete(),
             } };
             // El cupón ya estaba en el monto autorizado: su duración corre desde el primer cobro
             const disc = activeDiscount(sub, now);
-            if (disc && !disc.from && d.discountCode === disc.code) fields.discount = discountWindow(disc, tsMs(d.startAt));
+            if (disc && !disc.from && d.discountCode === disc.code) fields.discount = discountWindow(disc, first.at);
+            if (extend) fields.lateStartAt = FieldValue.serverTimestamp();
             if (e.trial) {
                 // Arranca cuando termina la prueba (ese día es el primer débito)
                 fields.planType = d.tierId; fields.period = d.period;
+                if (extend) fields.trialEndsAt = startAt;
             } else if (e.active && !e.pastDue) {
                 // Ya tiene un período pagado: el plan elegido rige desde que termina
+                if (extend) fields.paidUntil = startAt;
                 if (d.tierId !== e.planType || d.period !== e.period) {
-                    fields.scheduled = { planType: d.tierId, period: d.period, startsAt: Timestamp.fromMillis(e.paidUntil) };
+                    fields.scheduled = { planType: d.tierId, period: d.period, startsAt: Timestamp.fromMillis(extend ? first.at : e.paidUntil) };
                 } else fields.scheduled = FieldValue.delete();   // volvió a elegir su plan actual
             } else {
                 // Sin plan, vencido o en gracia: activo ya, esperando el primer cobro (gracia de 5 días)
                 fields.status = "active"; fields.planType = d.tierId; fields.period = d.period;
-                fields.paidUntil = Timestamp.fromMillis(e.pastDue && e.paidUntil ? e.paidUntil : Math.max(now, tsMs(d.startAt)));
+                fields.paidUntil = Timestamp.fromMillis(e.pastDue && e.paidUntil && !extend ? e.paidUntil : Math.max(now, first.at));
                 fields.scheduled = FieldValue.delete();
             }
             tx.set(userRef, { subscription: fields }, { merge: true });
@@ -456,7 +481,10 @@ async function applyPreapproval(pre) {
         }
         return { ok: true, status };
     });
-    if (cancelOld) await mpUpdatePreapproval(cancelOld, { status: "cancelled" }).catch(err => console.warn("No se pudo cancelar la suscripción anterior", cancelOld, err.response?.data || err.message));
+    if (cancelOld) await mpUpdatePreapproval(cancelOld, { status: "cancelled" }).catch(err => {
+        console.warn("No se pudo cancelar la suscripción anterior", cancelOld, err.response?.data || err.message);
+        if (result.expired) result.syncFailed = true;   // que MP vuelva a avisar y se reintente
+    });
     if (result.ok && !result.duplicate && result.status === "authorized") result.syncFailed = !(await trySyncBilling(uid));
     return result;
 }
@@ -612,7 +640,7 @@ exports.subscribe = onRequest(
             await bsRef.set({
                 uid: user.uid, planMpId: plan.id, tierId, period: periodId, amount, ...agreed,
                 discountCode: price.discount?.code || null,
-                startAt: Timestamp.fromMillis(startsAt), status: "pending", createdAt: FieldValue.serverTimestamp(),
+                startAt: Timestamp.fromMillis(startsAt), waitDays, status: "pending", createdAt: FieldValue.serverTimestamp(),
             });
             res.json({ url: plan.init_point, ...summary });
         } catch (err) {
@@ -644,8 +672,9 @@ exports.checkSubscription = onRequest(
             const pre = preId ? await mpGetPreapproval(preId) : { status: "pending" };
             const result = preId ? await applyPreapproval(pre) : { ok: false };
             const cfg = await getPlanConfig();
-            res.json({ status: pre.status, ok: !!result.ok, plan: cfg.tiers.find(t => t.id === bs.data().tierId)?.label || bs.data().tierId,
-                       period: bs.data().period, amount: bs.data().amount, startsAt: tsMs(bs.data().startAt) });
+            const startAt = (await bs.ref.get()).data()?.startAt || bs.data().startAt;   // pudo correrse al autorizar
+            res.json({ status: result.expired ? "expired" : pre.status, ok: !!result.ok, plan: cfg.tiers.find(t => t.id === bs.data().tierId)?.label || bs.data().tierId,
+                       period: bs.data().period, amount: bs.data().amount, startsAt: tsMs(startAt) });
         } catch (err) {
             console.error("MP checkSubscription:", err.response?.data || err.message);
             res.status(502).json({ error: "No se pudo verificar la suscripción" });

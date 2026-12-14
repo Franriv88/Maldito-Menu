@@ -26,7 +26,7 @@ function merge(into, from) {
 let auto = 0;
 const ref = path => ({
     id: path.split("/").pop(), path,
-    get: async () => ({ exists: store.has(path), id: path.split("/").pop(), data: () => store.get(path) && merge({}, store.get(path)) }),
+    get: async () => ({ exists: store.has(path), id: path.split("/").pop(), ref: ref(path), data: () => store.get(path) && merge({}, store.get(path)) }),
     set: async (d, o) => { store.set(path, merge(o?.merge ? merge({}, store.get(path) || {}) : {}, d)); },
 });
 const fakeDb = {
@@ -376,4 +376,42 @@ test("las suscripciones anteriores (sin plan, por external_reference) siguen fun
     mp.pre.preOld = { id: "preOld", external_reference: "ana|s|old", status: "authorized", auto_recurring: { transaction_amount: 18000 } };
     await hook("subscription_preapproval", "preOld"); await charge("preOld");
     assert.equal(sub("ana").planType, "bas"); assert.equal(sub("ana").status, "active");
+});
+
+test("autoriza tarde un link generado en la prueba: conserva la edición hasta el cobro real", async () => {
+    const { effectiveSub } = require("../billing.js");
+    reset(); await call("redeemCoupon", "ana", { code: "LANZA30" }); await call("startTrial", "ana"); NOW += 4 * DAY;   // quedan 10 días
+    await call("subscribe", "ana", { planId: "std", period: "monthly" });
+    NOW += 12 * DAY;   // la prueba terminó hace 2 días
+    assert.equal(effectiveSub(sub("ana"), NOW).active, false);
+    const id = authorize("plan1"), chargeAt = NOW + 10 * DAY;
+    const subId = new URL(mp.plan.plan1.back_url).searchParams.get("sub");
+    const r = (await call("checkSubscription", "ana", { subId })).body;
+    assert.deepEqual([r.status, r.startsAt], ["authorized", chargeAt]);
+    assert.equal(at(sub("ana").paidUntil), chargeAt); assert.equal(at(sub("ana").discount.from), chargeAt);
+    for (let d = 0; d <= 10; d++) assert.equal(effectiveSub(sub("ana"), NOW + d * DAY).active, true, `día ${d}`);
+    NOW = chargeAt; assert.equal((await charge(id)).amount, 19600);
+    assert.equal(at(sub("ana").paidUntil), addMonths(chargeAt, 1));
+    // Todavía en prueba: se corre el final
+    reset(); await call("startTrial", "ana"); await call("subscribe", "ana", { planId: "std", period: "monthly" }); NOW += 9 * DAY;
+    await hook("subscription_preapproval", authorize("plan1"));
+    assert.equal(sub("ana").status, "trial"); assert.equal(at(sub("ana").trialEndsAt), NOW + 14 * DAY);
+});
+
+test("autorizar a tiempo no regala días; un link muy viejo, o por segunda vez, se cancela", async () => {
+    reset(); await call("startTrial", "ana"); const end = at(sub("ana").trialEndsAt); NOW += 3.5 * DAY;
+    await call("subscribe", "ana", { planId: "std", period: "monthly" }); NOW += 36e5;
+    await hook("subscription_preapproval", authorize("plan1"));
+    assert.equal(at(sub("ana").trialEndsAt), end); assert.equal(sub("ana").lateStartAt, undefined);
+    // Anual pagado: el link quedó abierto 200 días
+    reset(); const a = await subscribe("std", "annual"); await charge(a); const paid = at(sub("ana").paidUntil);
+    await call("subscribe", "ana", { planId: "std", period: "monthly" }); NOW += 200 * DAY;
+    const subId = new URL(mp.plan.plan2.back_url).searchParams.get("sub"), old = authorize("plan2");
+    assert.equal((await call("checkSubscription", "ana", { subId })).body.status, "expired");
+    assert.deepEqual([mp.pre[old].status, mp.pre[a].status, at(sub("ana").paidUntil), sub("ana").scheduled], ["cancelled", "authorized", paid, undefined]);
+    // Segunda vez
+    reset(); await call("startTrial", "ana"); await call("subscribe", "ana", { planId: "std", period: "monthly" }); NOW += 9 * DAY;
+    store.get("users/ana").subscription.lateStartAt = Timestamp.fromMillis(NOW - DAY);
+    const again = authorize("plan1"); await hook("subscription_preapproval", again);
+    assert.equal(mp.pre[again].status, "cancelled"); assert.equal(sub("ana").billing, undefined);
 });
