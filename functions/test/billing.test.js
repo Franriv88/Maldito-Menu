@@ -130,8 +130,32 @@ test("precio con cupón: solo los meses cubiertos, sin acumular con el descuento
     assert.equal(priceFor(listPrice(t, "monthly", cfg), d(6, "months"), NOW), 12600);
     assert.equal(priceFor(listPrice(t, "annual", cfg), d(6, "months"), NOW), 6 * 12600 + 6 * 15300);
     assert.equal(priceFor(listPrice(t, "annual", cfg), d(12, "months", 10), NOW), 12 * 15300);
-    const half = priceFor(listPrice(t, "monthly", cfg), d(15, "days"), NOW);
-    assert.ok(half > 15200 && half < 15500, String(half));
+});
+
+test("tabla de precios: sin cupón, y 90 % por 14 días / 1 mes / 6 meses; el cliente calcula lo mismo", () => {
+    const web = new Function(require("fs").readFileSync(require("path").join(__dirname, "../../Js/benefits-config.js"), "utf8") + ";return { normalizePlans, discountedPrice, priceParts }")();
+    const cfg = web.normalizePlans(PLANS), c = (value, unit) => ({ percent: 90, duration: { value, unit }, planIds: ["std"] });
+    const none = { bas: [18000, 51300, 183600], std: [28000, 79800, 285600], ult: [48000, 136800, 489600] };
+    const cases = [[null, none], [c(14, "days"), { ...none, std: [2800, 2800 + 53200, 2800 + 11 * 23800] }], [c(1, "months"), { ...none, std: [2800, 56000, 264600] }],
+        [c(45, "days"), { ...none, std: [2800, 5600 + 26600, 5600 + 238000] }], [c(6, "months"), { ...none, std: [2800, 8400, 16800 + 6 * 23800] }], [c(12, "months"), { ...none, std: [2800, 8400, 33600] }]];
+    for (let day = 0; day < 365; day++) {
+        const when = NOW + day * DAY;
+        for (const [coupon, want] of cases) for (const t of cfg.tiers) ["monthly", "quarterly", "annual"].forEach((p, i) => {
+            assert.equal(priceFor(listPrice(t, p, cfg), coupon, when), want[t.id][i], `${t.id} ${p} ${JSON.stringify(coupon)} día ${day}`);
+            assert.equal(web.discountedPrice(t, p, cfg, coupon, when), want[t.id][i]);
+        });
+    }
+});
+
+test("cupón de 90 % por 14 días: el primer mes entero con 90 % y el segundo a precio normal", async () => {
+    reset();
+    store.get("appConfig/coupons").list.push({ code: "FRAN", type: "discount", percent: 90, duration: { value: 14, unit: "days" }, planIds: ["std"], usesMax: 0, active: true });
+    await call("redeemCoupon", "ana", { code: "FRAN" });
+    const q = (await call("subscribe", "ana", { planId: "std", period: "quarterly", preview: true })).body;
+    assert.equal(q.amount, 56000); assert.deepEqual(q.parts, [{ months: 1, percent: 90, amount: 2800 }, { months: 2, percent: 5, amount: 53200 }]);
+    const id = await subscribe("std"), paid = [];
+    for (let i = 0; i < 3; i++) { paid.push((await charge(id)).amount); NOW = at(sub("ana").paidUntil); }
+    assert.deepEqual(paid, [2800, 28000, 28000]);
 });
 
 test("cupón 30 % por 6 meses: 6 cobros con descuento y el 7.º a precio normal", async () => {

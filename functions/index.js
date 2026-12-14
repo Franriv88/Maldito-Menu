@@ -10,7 +10,7 @@ const axios          = require("axios");
 const crypto         = require("crypto");
 const {
     PERIODS_DEFAULT, TRIAL_DAYS, MIN_CHARGE, DAY_MS, addMonths, addDuration, normalizePlans,
-    listPrice, priceFor, periodPrice, activeDiscount, effectiveSub, quotePurchase, purchaseFields, nextCharge,
+    listPrice, priceFor, priceParts, durationMonths, periodPrice, activeDiscount, effectiveSub, quotePurchase, purchaseFields, nextCharge,
 } = require("./billing");
 
 initializeApp();
@@ -515,8 +515,8 @@ exports.subscribe = onRequest(
         // Monto del primer cobro (con el cupón, si tiene) y qué pasa cuando el descuento termina
         const priceAt = at => {
             const amount = priceFor(lp, discount, at), full = priceFor(lp, null, at);
-            return { amount, ...(amount < full && { fullAmount: full, discount: { code: discount.code, percent: discount.percent,
-                until: tsMs(discount.until) || addDuration(tsMs(discount.from) || at, discount.duration) } }) };
+            return { amount, ...(amount < full && { fullAmount: full, parts: priceParts(lp, discount, at), discount: { code: discount.code, percent: discount.percent,
+                months: durationMonths(discount.duration), until: addDuration(tsMs(discount.from) || at, discount.duration) } }) };
         };
         const agreed = { monthlyPrice: lp.monthly, periodDiscount: lp.periodDiscount };
 
@@ -795,7 +795,8 @@ exports.redeemCoupon = onRequest(
                 // Cupón de descuento: queda guardado en la cuenta y se aplica a los próximos cobros
                 if (coupon.type === "discount") {
                     const percent  = Math.min(Math.max(Number(coupon.percent) || 0, 0), 90);
-                    const duration = { value: Math.round(Number(coupon.duration?.value) || 0), unit: coupon.duration?.unit === "days" ? "days" : "months" };
+                    // Siempre en meses (los cupones viejos en días se pasan a meses enteros)
+                    const duration = { value: durationMonths({ value: Math.round(Number(coupon.duration?.value) || 0), unit: coupon.duration?.unit }), unit: "months" };
                     if (!percent || duration.value < 1) return { error: "Este cupón no es válido. Escribinos desde Soporte." };
                     const sub = uSnap.data()?.subscription || {};
                     if (sub.status === "blocked") return { error: "Tu cuenta está suspendida. Escribinos desde Soporte." };

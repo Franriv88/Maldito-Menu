@@ -41,13 +41,15 @@ const periodPrice = (tier, periodId, cfg) => {
     return Math.round(tier.monthlyPrice * p.months * (1 - p.discount / 100));
 };
 const addMonths   = (ms, n) => { const d = new Date(ms); d.setMonth(d.getMonth() + n); return d.getTime(); };
-const addDuration = (ms, d) => d.unit === "days" ? ms + d.value * DAY_MS : addMonths(ms, d.value);
+// La duración va en meses. Los cupones viejos en días cubren meses enteros (14 días = 1 mes, 45 días = 2 meses)
+const durationMonths = d => d.unit === "days" ? Math.max(1, Math.ceil(d.value / 31)) : d.value;
+const addDuration = (ms, d) => addMonths(ms, durationMonths(d));
 
 // ── Descuentos (cupones de %) ─────────────────────────────────
-// subscription.discount: { code, percent, duration: { value, unit: days|months }, planIds: [...]|null, from, until }
+// subscription.discount: { code, percent, duration: { value, unit: months }, planIds: [...]|null, from, until }
 //  - La duración empieza con el primer cobro con descuento (from/until se completan ahí), no al canjear.
-//  - Se descuenta solo la parte del período que cae dentro de la duración: 30 % por 6 meses en un plan anual
-//    rebaja 6 de los 12 meses.
+//  - Se descuentan meses enteros (durationMonths): el mensual paga el % completo en cada mes cubierto, y 30 % por
+//    6 meses en un plan anual rebaja 6 de los 12 meses.
 //  - No se acumula con el descuento por período (trimestral, anual…): en cada mes rige el mayor de los dos.
 // Misma cuenta en Js/benefits-config.js (para mostrarla); el monto que se cobra es siempre el de acá.
 const toMs = v => v?.toMillis?.() || (typeof v === "number" ? v : 0);
@@ -55,8 +57,8 @@ const toMs = v => v?.toMillis?.() || (typeof v === "number" ? v : 0);
 function activeDiscount(sub, now) {
     const d = sub?.discount;
     if (!d || !(d.percent > 0)) return null;
-    const until = toMs(d.until);
-    return until && until <= now ? null : d;
+    const from = toMs(d.from);
+    return from && addDuration(from, d.duration) <= now ? null : d;
 }
 
 // Precio de lista de un nivel: { tierId, monthly, months, periodDiscount }
@@ -65,21 +67,21 @@ const listPrice = (tier, periodId, cfg) => {
     return { tierId: tier.id, monthly: tier.monthlyPrice, months: p.months, periodDiscount: p.discount };
 };
 
-// Monto de un cobro hecho en la fecha `at`
-function priceFor(lp, discount, at) {
-    const pd = (lp.periodDiscount || 0) / 100;
+// Cómo se arma un cobro hecho en la fecha `at`: [{ months, percent, amount }], los meses con cupón primero
+function priceParts(lp, discount, at) {
+    const pd = lp.periodDiscount || 0, part = (months, percent) => ({ months, percent, amount: Math.round(lp.monthly * months * (100 - percent) / 100) });
     let covered = 0;
-    if (discount && (!discount.planIds?.length || discount.planIds.includes(lp.tierId))) {
-        const from = toMs(discount.from) || at, until = toMs(discount.until) || addDuration(from, discount.duration);
+    if (discount && discount.percent > pd && (!discount.planIds?.length || discount.planIds.includes(lp.tierId))) {
+        const from = toMs(discount.from) || at, until = addDuration(from, discount.duration);
+        // Un mes está cubierto si el descuento abarca su mayor parte (los cobros se corren unas horas o días)
         for (let m = 0; m < lp.months; m++) {
             const a = addMonths(at, m), b = addMonths(at, m + 1);
-            const f = Math.max(0, Math.min(b, until) - Math.max(a, from)) / (b - a);
-            covered += f < 0.07 ? 0 : f > 0.93 ? 1 : f;   // unas horas o días de corrimiento no cambian el precio
+            if ((Math.min(b, until) - Math.max(a, from)) / (b - a) > 0.5) covered++;
         }
     }
-    const best = Math.max(pd, (discount?.percent || 0) / 100);
-    return Math.round(lp.monthly * (covered * (1 - best) + (lp.months - covered) * (1 - pd)));
+    return [...(covered ? [part(covered, discount.percent)] : []), ...(covered < lp.months ? [part(lp.months - covered, pd)] : [])];
 }
+const priceFor = (lp, discount, at) => priceParts(lp, discount, at).reduce((s, p) => s + p.amount, 0);
 
 // Débito automático: si un cobro falla (o el primero todavía no llegó), el plan sigue activo
 // estos días después del vencimiento mientras la suscripción de MP siga autorizada.
@@ -200,6 +202,6 @@ function purchaseFields(sub, q, now) {
 }
 
 module.exports = {
-    PERIODS_DEFAULT, PERIOD_ORDER, TRIAL_DAYS, MIN_CHARGE, GRACE_MS, DAY_MS, addMonths, addDuration, normalizePlans,
-    listPrice, priceFor, periodPrice, activeDiscount, effectiveSub, quotePurchase, purchaseFields, nextCharge,
+    PERIODS_DEFAULT, PERIOD_ORDER, TRIAL_DAYS, MIN_CHARGE, GRACE_MS, DAY_MS, addMonths, addDuration, durationMonths, normalizePlans,
+    listPrice, priceFor, priceParts, periodPrice, activeDiscount, effectiveSub, quotePurchase, purchaseFields, nextCharge,
 };

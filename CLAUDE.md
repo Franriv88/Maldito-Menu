@@ -171,7 +171,7 @@ users/{uid}/
 
 appConfig/
   coupons:  { list: [{ code, usesMax, usesCount, redeemedBy, active, ...
-              descuento: type:'discount', percent (1–90), duration:{value, unit:'days'|'months'}, planIds:[] (= todos), expiresAt
+              descuento: type:'discount', percent (1–90), duration:{value, unit:'months'}, planIds:[] (= todos), expiresAt
               regalo (sin type): planId, period }] }  ← NO legible por clientes; se canjea con la function redeemCoupon
   plans:    { tiers: [{ id, label, monthlyPrice, benefits, recommended }],
               periods: { monthly|quarterly|annual|biennial: { discount, enabled } } }
@@ -304,7 +304,7 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
   Diferencia = (precio del período con el plan nuevo − con el actual) × parte del período que falta. El link vence en 2 h y solo
   admite medios inmediatos. No se puede mejorar con el débito actual sin acreditar (gracia). Un downgrade programado queda sin efecto.
 - **Cupón de descuento**: queda en `subscription.discount { code, percent, duration, planIds, from, until }`. La duración corre desde el
-  primer cobro con descuento. Se rebaja solo la parte del período cubierta y no se acumula con el descuento por período (rige el mayor).
+  primer cobro con descuento. Cubre **meses enteros** (`durationMonths`: 14 días = 1 mes) y solo esos meses del período (`priceParts`); no se acumula con el descuento por período (rige el mayor).
   `syncBillingAmount` deja en MP el monto del próximo débito después de cada cobro, mejora o canje (así vuelve al precio normal);
   si MP falla, el webhook responde 500 para que MP reintente. La cuenta está duplicada en Js/benefits-config.js (`discountedPrice`).
 - **Precio pactado**: `billing.monthlyPrice/periodDiscount`. Cambiar los precios de la lista no cambia lo que paga quien ya está suscripto.

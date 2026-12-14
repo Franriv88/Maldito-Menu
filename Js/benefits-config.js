@@ -59,35 +59,38 @@ const periodMonthly = (tier, periodId, cfg) => Math.round(periodPrice(tier, peri
 const periodSavings = (tier, periodId, cfg) => tier.monthlyPrice * (cfg.periods[periodId] || cfg.periods.monthly).months - periodPrice(tier, periodId, cfg);
 
 // ── Cupones de descuento (subscription.discount) ──────────────
-// { code, percent, duration: { value, unit: days|months }, planIds, from, until }. Misma cuenta que functions/billing.js
-// (el monto que se cobra lo calcula siempre el servidor): se rebaja solo la parte del período que cubre el cupón y
+// { code, percent, duration: { value, unit: months }, planIds, from, until }. Misma cuenta que functions/billing.js
+// (el monto que se cobra lo calcula siempre el servidor): se rebajan los meses enteros que cubre el cupón y
 // no se acumula con el descuento por período (rige el mayor de los dos).
-const durationText = d => `${d.value} ${d.unit === 'days' ? (d.value === 1 ? 'día' : 'días') : (d.value === 1 ? 'mes' : 'meses')}`;
 const _addMonths   = (ms, n) => { const d = new Date(ms); d.setMonth(d.getMonth() + n); return d.getTime(); };
-const _addDuration = (ms, d) => d.unit === 'days' ? ms + d.value * 864e5 : _addMonths(ms, d.value);
+// La duración va en meses. Los cupones viejos en días cubren meses enteros (14 días = 1 mes, 45 días = 2 meses)
+const durationMonths = d => d.unit === 'days' ? Math.max(1, Math.ceil(d.value / 31)) : d.value;
+const monthsText     = n => `${n} ${n === 1 ? 'mes' : 'meses'}`;
+const _addDuration = (ms, d) => _addMonths(ms, durationMonths(d));
 const _tsMs        = v => v?.toMillis?.() ?? (v?.seconds != null ? v.seconds * 1000 : (typeof v === 'number' ? v : 0));
 
 // Descuento vigente o esperando el primer cobro (null si no hay o ya terminó)
 function discountInfo(sub, now = Date.now()) {
     const d = sub?.discount;
     if (!d || !(d.percent > 0)) return null;
-    const until = _tsMs(d.until);
-    return until && until <= now ? null : { ...d, from: _tsMs(d.from), until };
+    const from = _tsMs(d.from), until = from ? _addDuration(from, d.duration) : 0;
+    return until && until <= now ? null : { ...d, from, until };
 }
-function discountedPrice(tier, periodId, cfg, discount, at) {
-    const p = cfg.periods[periodId] || cfg.periods.monthly, pd = p.discount / 100;
+// Cómo se arma un cobro: [{ months, percent, amount }], los meses con cupón primero
+function priceParts(tier, periodId, cfg, discount, at) {
+    const p = cfg.periods[periodId] || cfg.periods.monthly;
+    const part = (months, percent) => ({ months, percent, amount: Math.round(tier.monthlyPrice * months * (100 - percent) / 100) });
     let covered = 0;
-    if (discount && (!discount.planIds?.length || discount.planIds.includes(tier.id))) {
-        const from = discount.from || at, until = discount.until || _addDuration(from, discount.duration);
+    if (discount && discount.percent > p.discount && (!discount.planIds?.length || discount.planIds.includes(tier.id))) {
+        const from = discount.from || at, until = _addDuration(from, discount.duration);
         for (let m = 0; m < p.months; m++) {
             const a = _addMonths(at, m), b = _addMonths(at, m + 1);
-            const f = Math.max(0, Math.min(b, until) - Math.max(a, from)) / (b - a);
-            covered += f < 0.07 ? 0 : f > 0.93 ? 1 : f;
+            if ((Math.min(b, until) - Math.max(a, from)) / (b - a) > 0.5) covered++;
         }
     }
-    const best = Math.max(pd, (discount?.percent || 0) / 100);
-    return Math.round(tier.monthlyPrice * (covered * (1 - best) + (p.months - covered) * (1 - pd)));
+    return [...(covered ? [part(covered, discount.percent)] : []), ...(covered < p.months ? [part(p.months - covered, p.discount)] : [])];
 }
+const discountedPrice = (tier, periodId, cfg, discount, at) => priceParts(tier, periodId, cfg, discount, at).reduce((s, p) => s + p.amount, 0);
 
 // Estado efectivo de users/{uid}.subscription:
 //  trial (14 días con todo) · active (con su nivel; un cambio programado se aplica al llegar su fecha)

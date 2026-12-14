@@ -434,7 +434,7 @@
 <script src="./Js/theme.js"></script>
 <script src="./Js/firebase-config.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<script src="./Js/benefits-config.js?v=6"></script>
+<script src="./Js/benefits-config.js?v=7"></script>
 <script src="./Js/support-access.js?v=1"></script>
 <script>
 
@@ -822,7 +822,7 @@ async function updateCoupons(change) {
 }
 
 const couponText = c => c.type === 'discount'
-    ? `${c.percent} % por ${durationText(c.duration)} · ${c.planIds?.length ? c.planIds.map(id => appPlans.find(p => p.id === id)?.label || id).join(', ') : 'todos los planes'}${c.expiresAt ? ` · canjear hasta el ${new Date(c.expiresAt).toLocaleDateString('es-AR')}` : ''}`
+    ? `${c.percent} % por ${monthsText(durationMonths(c.duration))} · ${c.planIds?.length ? c.planIds.map(id => appPlans.find(p => p.id === id)?.label || id).join(', ') : 'todos los planes'}${c.expiresAt ? ` · canjear hasta el ${new Date(c.expiresAt).toLocaleDateString('es-AR')}` : ''}`
     : `${appPlans.find(p => p.id === c.planId)?.label || c.planId} gratis · ${(PERIODS_DEFAULT[c.period] || PERIODS_DEFAULT.monthly).label.toLowerCase()}`;
 
 function renderCoupons() {
@@ -932,8 +932,7 @@ async function createCoupon() {
             <div id="cp-discount">
                 <div style="display:flex;gap:.6rem">
                     <div style="flex:1"><label style="${lbl}">Descuento %</label><input id="cp-percent" type="number" min="1" max="90" style="${inp}" value="30"></div>
-                    <div style="flex:1"><label style="${lbl}">Duración</label><input id="cp-dur" type="number" min="1" style="${inp}" value="6"></div>
-                    <div style="flex:1"><label style="${lbl}">Unidad</label><select id="cp-unit" style="${inp}"><option value="months">Meses</option><option value="days">Días</option></select></div>
+                    <div style="flex:1"><label style="${lbl}">Duración (meses)</label><input id="cp-dur" type="number" min="1" style="${inp}" value="6"></div>
                 </div>
                 <label style="${lbl}">Planes</label>
                 <select id="cp-plans" style="${inp}"><option value="">Todos los planes</option>${planOptions}</select>
@@ -960,14 +959,16 @@ async function createCoupon() {
             const paint = () => {
                 const gift = $('cp-type').value === 'gift';
                 $('cp-gift').hidden = !gift; $('cp-discount').hidden = gift;
-                const d = { percent: +$('cp-percent').value, duration: { value: +$('cp-dur').value, unit: $('cp-unit').value } };
+                const d = { percent: +$('cp-percent').value, duration: { value: Math.round(+$('cp-dur').value), unit: 'months' } };
                 const cfg = normalizePlans({ tiers: appPlans, periods: appPeriods });
                 const ok = d.percent >= 1 && d.percent <= 90 && d.duration.value >= 1;
-                $('cp-preview').innerHTML = !ok ? '' : `<b>Primer cobro por mes:</b> ` + cfg.tiers.filter(t => !$('cp-plans').value || t.id === $('cp-plans').value)
-                    .map(t => `${esc(t.label)} $${discountedPrice(t, 'monthly', cfg, d, Date.now()).toLocaleString('es-AR')}`).join(' · ')
-                    + `<br>La duración empieza con el primer cobro. No se suma al descuento por pagar varios meses juntos: se aplica el mayor.`;
+                const n = durationMonths(d.duration), on = PERIOD_ORDER.filter(id => cfg.periods[id].enabled);
+                $('cp-preview').innerHTML = !ok ? '' : `<b>Primer cobro con el cupón</b><table style="width:100%;margin:.25rem 0 .4rem;font-variant-numeric:tabular-nums"><tr><td></td>${on.map(id => `<td style="text-align:right">${cfg.periods[id].label}</td>`).join('')}</tr>`
+                    + cfg.tiers.filter(t => !$('cp-plans').value || t.id === $('cp-plans').value)
+                        .map(t => `<tr><td>${esc(t.label)}</td>${on.map(id => `<td style="text-align:right">$${discountedPrice(t, id, cfg, d, Date.now()).toLocaleString('es-AR')}</td>`).join('')}</tr>`).join('')
+                    + `</table>Rebaja <b>${monthsText(n)}</b> desde el primer cobro. Los demás meses llevan el descuento del período (trimestral, anual); no se suman los dos.`;
             };
-            ['cp-type', 'cp-percent', 'cp-dur', 'cp-unit', 'cp-plans'].forEach(id => $(id).addEventListener('input', paint));
+            ['cp-type', 'cp-percent', 'cp-dur', 'cp-plans'].forEach(id => $(id).addEventListener('input', paint));
             paint();
         },
         cancelButtonText: 'Cancelar',
@@ -988,9 +989,9 @@ async function createCoupon() {
             const value   = parseInt(document.getElementById('cp-dur').value) || 0;
             const exp     = document.getElementById('cp-exp').value;
             if (percent < 1 || percent > 90) { Swal.showValidationMessage('El descuento va de 1 a 90 %'); return false; }
-            if (value < 1) { Swal.showValidationMessage('Indicá cuánto dura el descuento'); return false; }
+            if (value < 1) { Swal.showValidationMessage('Indicá cuántos meses dura el descuento'); return false; }
             const only = document.getElementById('cp-plans').value;
-            return { ...base, type: 'discount', percent, duration: { value, unit: document.getElementById('cp-unit').value },
+            return { ...base, type: 'discount', percent, duration: { value, unit: 'months' },
                      planIds: only ? [only] : [], expiresAt: exp ? new Date(exp + 'T23:59:59').getTime() : null };
         },
     });
