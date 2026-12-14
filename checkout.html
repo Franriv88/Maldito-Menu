@@ -215,8 +215,11 @@
         .co-modal-box{width:100%;max-width:420px;background:#161616;border:1px solid rgba(200,184,154,.18);border-radius:16px;padding:1.5rem;box-shadow:0 24px 60px rgba(0,0,0,.6)}
         .co-modal-box h3{margin:0 0 .8rem;font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:400;font-size:1.5rem;color:#ede4d8}
         .co-modal-box p{font-size:.84rem;line-height:1.55;color:rgba(200,184,154,.75);margin:0 0 .6rem}
-        .co-paynote{display:flex;gap:.6rem;align-items:flex-start;margin:.9rem 0 0;padding:.75rem .85rem;border-radius:10px;background:rgba(200,184,154,.08);border:1px solid rgba(200,184,154,.22);color:#c8b89a}
-        .co-paynote svg{flex:0 0 auto;margin-top:.1rem}
+        .co-paynote{display:flex;gap:.85rem;align-items:center;margin:.9rem 0 0;padding:.75rem .85rem;border-radius:10px;background:rgba(200,184,154,.08);border:1px solid rgba(200,184,154,.22);color:#c8b89a}
+        .co-paylogos{flex:0 0 auto;width:74px}
+        .co-paylogos img{display:block;position:relative;width:56px;height:56px;border-radius:13px}
+        .co-paylogos img:first-child{z-index:1;box-shadow:0 0 0 1px rgba(200,184,154,.35),0 3px 10px rgba(0,0,0,.35)}
+        .co-paylogos img:last-child{margin:-14px 0 0 18px}
         .co-modal-box .co-paynote p{margin:0;font-size:.8rem}
         .co-paynote b{color:#ede4d8}
         .co-modal-box .co-amount{font-family:'Cormorant Garamond',serif;font-size:2.2rem;color:#ede4d8;margin:.4rem 0 .8rem}
@@ -741,7 +744,7 @@ auth.onAuthStateChanged(async user => {
 
     // La cuenta de Mercado Pago que cobra está a nombre de Antológico (otro proyecto del mismo equipo): se avisa antes
     // de salir del sitio. Cuando Cubierto tenga su propia cuenta, dejar PAY_NOTE vacío (y sacar ayuda.html#antologico y el punto de terminos.html)
-    const PAY_NOTE = `<div class="co-paynote">${licon('shield-check', 18)}<p><b>En Mercado Pago vas a ver el nombre «Antológico».</b> Es otro proyecto de nuestro mismo equipo, y usamos su cuenta para cobrar los planes de Cubierto. Tu pago es correcto.</p></div>`;
+    const PAY_NOTE = `<div class="co-paynote"><div class="co-paylogos"><img src="favicon.svg" alt="Cubierto Menú"><img src="img/antologico.webp" alt="Antológico"></div><p><b>En Mercado Pago vas a ver el nombre «Antológico».</b> Es otro proyecto de nuestro mismo equipo, y usamos su cuenta para cobrar los planes de Cubierto. Tu pago es correcto.</p></div>`;
 
     function openModal(title, body, okHTML) {
         const modal = document.getElementById('confirmModal');
