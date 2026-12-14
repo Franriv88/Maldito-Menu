@@ -162,6 +162,7 @@ users/{uid}/
                      capacityFullUntil (lo escribe placeOrder al llenarse),
                      geo: {enabled, lat, lng, radius},
                      tables: [{id, label}], printMode: 'browser'|'epson'|'star'|'none', paperWidth,
+                     stickerPrint: { perPage: 9|12|20|30, name (% del tamaño), hint, rest } (ventana «Imprimir los QR» de pedidos.html),
                      stickerNfcLogo (bool: los stickers impresos llevan el logo de NFC; solo restaurante) }
   mesas/{tableId}:  { open, openedAt, lastActivityAt, openedBy }  ← "mesa abierta" (vence a las 6 h sin actividad)
   private/ordering: { printerKey, webhookUrl, webhookSecret, counter, counterDay, rate, knownIps }  ← solo dueño

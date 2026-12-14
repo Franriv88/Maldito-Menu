@@ -127,6 +127,36 @@
         .pd-history table { min-width: 560px; }
 
         /* Mesas */
+        /* Imprimir los QR: opciones + vista previa de la hoja */
+        .sp-dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--pd-border);
+            border-radius: 16px; background: var(--pd-surface); color: var(--pd-text); overflow: auto; box-sizing: border-box; }
+        .sp-dialog::backdrop { background: rgba(0,0,0,.6); }
+        .sp-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--pd-border); }
+        .sp-head h3 { margin: 0; font-size: 1.02rem; }
+        .sp-body { display: grid; grid-template-columns: 1fr 300px; gap: 22px; padding: 18px; }
+        .sp-opts { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+        .sp-opts fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+        .sp-opts legend, .sp-label { display: flex; justify-content: space-between; width: 100%; padding: 0; margin-bottom: 8px; font-size: .84rem; font-weight: 600; }
+        .sp-label output { color: var(--pd-muted); font-weight: 500; }
+        .sp-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--pd-raised); border: 1px solid var(--pd-border); }
+        .sp-seg label { position: relative; cursor: pointer; }
+        .sp-seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+        .sp-seg span { display: block; text-align: center; padding: 9px 0; border-radius: 9px; font-size: .92rem; font-weight: 600; }
+        .sp-seg input:checked + span { background: var(--pd-accent); color: var(--pd-bg); }
+        .sp-seg input:focus-visible + span { outline: 2px solid var(--pd-accent); outline-offset: 2px; }
+        .sp-opts input[type=range] { width: 100%; margin: 0; accent-color: var(--pd-accent); }
+        .sp-checks { display: flex; flex-direction: column; gap: 12px; }
+        .sp-checks label { display: flex; gap: 10px; align-items: flex-start; font-size: .86rem; cursor: pointer; }
+        .sp-checks input { margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--pd-accent); }
+        .sp-foot { margin-top: auto; }
+        .sp-foot .pd-btn { width: 100%; justify-content: center; padding: 11px; }
+        .sp-info { margin: 0 0 10px; font-size: .8rem; color: var(--pd-muted); }
+        .sp-sheet { width: 300px; height: 424px; overflow: hidden; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--pd-border), 0 8px 24px rgba(0,0,0,.2); }
+        .sp-sheet iframe { width: 794px; height: 1119px; border: 0; transform: scale(.3779); transform-origin: 0 0; pointer-events: none; }
+        @media (max-width: 680px) {
+            .sp-body { grid-template-columns: 1fr; }
+            .sp-sheet { margin: 0 auto; }
+        }
         .pd-section { background: var(--pd-surface); border: 1px solid var(--pd-border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
         .pd-section h3 { margin: 0 0 4px; font-size: .95rem; color: var(--pd-accent); }
         body.is-catering .pd-only-restaurant { display: none; }
@@ -381,6 +411,37 @@
         <p class="pd-help pd-only-restaurant" id="nfcHelp"></p>
     </section>
 
+    <!-- Imprimir los QR (Js/pedidos.js → printStickers) -->
+    <dialog class="sp-dialog" id="stickerDialog" aria-labelledby="spTitle">
+        <div class="sp-head"><h3 id="spTitle">Imprimir los QR</h3>
+            <button class="pd-btn" type="button" data-close aria-label="Cerrar"><i data-lucide="x" style="width:15px;height:15px"></i></button></div>
+        <div class="sp-body">
+            <div class="sp-opts">
+                <fieldset><legend>QR por hoja A4</legend>
+                    <div class="sp-seg">
+                        <label><input type="radio" name="spPer" value="9" checked><span>9</span></label>
+                        <label><input type="radio" name="spPer" value="12"><span>12</span></label>
+                        <label><input type="radio" name="spPer" value="20"><span>20</span></label>
+                        <label><input type="radio" name="spPer" value="30"><span>30</span></label>
+                    </div>
+                </fieldset>
+                <div>
+                    <label class="sp-label" for="spName"><span id="spNameLabel">Tamaño del nombre de la mesa</span><output id="spNameVal" for="spName">100 %</output></label>
+                    <input type="range" id="spName" min="60" max="250" step="10" value="100">
+                </div>
+                <div class="sp-checks">
+                    <label><input type="checkbox" id="spHint" checked> <span>Mostrar el texto «Escaneá…»</span></label>
+                    <label><input type="checkbox" id="spRest" checked> <span>Mostrar el nombre del restaurante</span></label>
+                </div>
+                <div class="sp-foot">
+                    <p class="sp-info" id="spInfo" aria-live="polite"></p>
+                    <button class="pd-btn primary" type="button" id="spPrint"><i data-lucide="printer" style="width:15px;height:15px"></i> Imprimir</button>
+                </div>
+            </div>
+            <div class="sp-sheet"><iframe id="spFrame" title="Vista previa de la hoja" tabindex="-1" scrolling="no"></iframe></div>
+        </div>
+    </dialog>
+
     <!-- ── Configuración ── -->
     <section class="pd-panel" id="tab-settings">
         <!-- Lo esencial, siempre a la vista -->
@@ -546,9 +607,9 @@
     <script src="./Js/benefits-config.js?v=7"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="./Js/restrictions.js?v=2"></script>
-    <script src="./Js/guide-steps.js?v=7"></script>
+    <script src="./Js/guide-steps.js?v=8"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="./Js/pedidos.js?v=18"></script>
+    <script src="./Js/pedidos.js?v=19"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
 </body>
 </html>

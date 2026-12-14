@@ -539,6 +539,7 @@ function initTablesTab() {
         const n = parseInt(value);
         if (n > 0) addTables(Math.min(n, 100));
     });
+    initStickerDialog();
     document.getElementById('printStickersBtn').addEventListener('click', () => printStickers(orderingCfg.tables || []));
     // Paso 3: la tarjeta para grabar NFC con el celular se muestra al pedirla
     document.getElementById('nfcToggleBtn')?.addEventListener('click', e => {
@@ -668,10 +669,61 @@ async function onTableRename(e) {
     toastMsg('Nombre guardado');
 }
 
-function printStickers(tables) {
-    if (!tables.length) { toastMsg(isCatering() ? 'No hay clientes para imprimir' : 'No hay mesas para imprimir', 'info'); return; }
+// ── Impresión de los QR: ventana con opciones y vista previa de la hoja A4 ──
+// Opciones en config/ordering.stickerPrint { perPage, name (% del tamaño normal), hint, rest }; se guardan al imprimir.
+// Cada formato llena la hoja; las letras van en puntos y el resto en mm
+const STICKER_FORMATS = {
+    9:  { cols: 3, rows: 3, gap: 5, pad: 4,   name: 20, hint: 9,   rest: 8 },
+    12: { cols: 3, rows: 4, gap: 4, pad: 3.5, name: 17, hint: 8,   rest: 7 },
+    20: { cols: 4, rows: 5, gap: 4, pad: 3,   name: 13, hint: 6.5, rest: 6 },
+    30: { cols: 5, rows: 6, gap: 4, pad: 2.5, name: 10, hint: 5.5, rest: 5 },
+};
+const PT_MM = 25.4 / 72;
+const QR_MIN_MM = 22;   // más chico cuesta escanearlo: antes se achica el nombre
+
+function stickerOptions() {
+    const o = orderingCfg.stickerPrint || {};
+    return { perPage: STICKER_FORMATS[o.perPage] ? Number(o.perPage) : 9, name: Math.min(250, Math.max(60, Number(o.name) || 100)),
+             hint: o.hint !== false, rest: o.rest !== false };
+}
+
+// Medidas de la hoja: el QR ocupa todo el lugar que dejan los textos (y es igual en todas las mesas)
+function stickerLayout(tables, o) {
+    const f = STICKER_FORMATS[o.perPage];
+    const w = (190 - f.gap * (f.cols - 1)) / f.cols, h = (276 - f.gap * (f.rows - 1)) / f.rows;
+    const inW = w - f.pad * 2 - 0.6, inH = h - f.pad * 2 - 0.6;
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = '800 100px system-ui, sans-serif';
+    const widthAt = (text, pt) => ctx.measureText(text).width / 100 * pt * PT_MM * 1.03;
+    // Nombre en 1 o 2 renglones; si no entra, se achica solo el de esa mesa
+    // (en 2 renglones va más chico, así un nombre largo no le saca lugar al QR de todas)
+    const fitName = (label, base) => {
+        let pt = base;
+        for (; pt > 5; pt -= 0.5) {
+            let lines = 1, line = '';
+            for (const word of label.split(/\s+/)) {
+                if (widthAt(word, pt) > inW) { lines = 9; break; }
+                const next = line ? `${line} ${word}` : word;
+                if (widthAt(next, pt) > inW) { lines++; line = word; } else line = next;
+            }
+            if (lines === 1 || (lines === 2 && pt <= base * 0.65)) return { pt, lines };
+        }
+        return { pt, lines: 2 };
+    };
+    const textH = (o.hint ? f.hint * PT_MM * 2.7 + 0.8 : 0) + (o.rest ? f.rest * PT_MM * 1.3 + 1 : 0);
+    let pt = f.name * o.name / 100, names, nameH;
+    for (;; pt -= 0.5) {
+        names = tables.map(t => fitName(t.label, pt));
+        nameH = Math.max(...names.map(n => n.pt * n.lines)) * PT_MM * 1.12 + 1.5;
+        if (inH - textH - nameH >= QR_MIN_MM || pt <= 6) break;
+    }
+    return { f, w, h, names, nameH, qr: Math.min(inW, inH - textH - nameH) };
+}
+
+function stickersHtml(tables, o, autoPrint) {
     // Logo de NFC solo si el restaurante lo eligió (en catering no se usa)
     const withNfc = !isCatering() && !!orderingCfg.stickerNfcLogo;
+    const { f, w, h, names, nameH, qr } = stickerLayout(tables, o);
     // El logo va en el centro del QR: con corrección 'H' el código se lee aunque una parte esté tapada
     // (el logo ocupa menos del 10% del área; 'H' tolera hasta 30%)
     const qrBlock = url => withNfc
@@ -680,30 +732,81 @@ function printStickers(tables) {
     const hint = isCatering() ? 'Escaneá el QR<br>para hacer tu pedido'
         : withNfc ? 'Escaneá o acercá tu celular<br>para ver el menú y pedir'
         : 'Escaneá el QR<br>para ver el menú y pedir';
-    const w = window.open('', '_blank');
-    if (!w) { toastMsg('Permití las ventanas emergentes para imprimir', 'warning'); return; }
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Stickers · ${esc(restName)}</title><style>
-        @page { size: A4; margin: 10mm; }
-        body { margin: 0; font-family: system-ui, sans-serif; }
-        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; }
-        .st { border: 1px dashed #bbb; border-radius: 4mm; padding: 5mm; text-align: center; break-inside: avoid; }
-        .qr { position: relative; width: 42mm; height: 42mm; margin: 0 auto; }
+    const mm = n => `${n.toFixed(2)}mm`;
+    const cells = tables.map((t, i) => `<div class="st">${qrBlock(tableUrl(t.id))}
+            <div class="mesa"><span style="font-size:${names[i].pt}pt">${esc(t.label)}</span></div>
+            ${o.hint ? `<div class="hint">${hint}</div>` : ''}
+            ${o.rest ? `<div class="rest">${esc(restName)}</div>` : ''}</div>`);
+    const pages = [];
+    for (let i = 0; i < cells.length; i += o.perPage) pages.push(`<div class="page">${cells.slice(i, i + o.perPage).join('')}</div>`);
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Stickers · ${esc(restName)}</title><style>
+        @page { size: A4; margin: 0; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #fff; color: #000; font-family: system-ui, sans-serif; }
+        .page { width: 210mm; height: 296mm; padding: 10mm; overflow: hidden; display: grid; align-content: start;
+                grid-template-columns: repeat(${f.cols}, ${mm(w)}); grid-auto-rows: ${mm(h)}; gap: ${f.gap}mm; }
+        .page + .page { break-before: page; }
+        .st { border: 1px dashed #bbb; border-radius: 3mm; padding: ${f.pad}mm; text-align: center; overflow: hidden;
+              display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .qr { position: relative; flex: none; width: ${mm(qr)}; height: ${mm(qr)}; }
         .qr > svg { width: 100%; height: 100%; display: block; }
-        .qrlogo { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 11mm; height: 11mm;
-                  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3mm;
-                  background: #fff; border-radius: 2.2mm; box-shadow: 0 0 0 0.8mm #fff; color: #111; }
-        .qrlogo svg { width: 6mm; height: 6mm; }
-        .qrlogo b { font-size: 5.5pt; letter-spacing: .6px; line-height: 1; }
-        .mesa { font-size: 20pt; font-weight: 800; margin: 2mm 0 1mm; }
-        .hint { font-size: 9pt; color: #444; line-height: 1.35; }
-        .rest { font-size: 8pt; color: #888; margin-top: 2mm; letter-spacing: .5px; text-transform: uppercase; }
-    </style></head><body><div class="grid">
-        ${tables.map(t => `<div class="st">${qrBlock(tableUrl(t.id))}
-            <div class="mesa">${esc(t.label)}</div>
-            <div class="hint">${hint}</div>
-            <div class="rest">${esc(restName)}</div></div>`).join('')}
-    </div><script>window.onload = () => setTimeout(() => window.print(), 300);<\/script></body></html>`);
-    w.document.close();
+        .qrlogo { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: ${mm(qr * .26)}; height: ${mm(qr * .26)};
+                  display: flex; flex-direction: column; align-items: center; justify-content: center;
+                  background: #fff; border-radius: ${mm(qr * .05)}; box-shadow: 0 0 0 ${mm(qr * .02)} #fff; color: #111; }
+        .qrlogo svg { width: ${mm(qr * .145)}; height: ${mm(qr * .145)}; }
+        .qrlogo b { font-size: ${mm(qr * .046)}; letter-spacing: .04em; line-height: 1.1; }
+        .mesa { flex: none; width: 100%; height: ${mm(nameH)}; display: flex; align-items: center; justify-content: center; font-weight: 800; line-height: 1.1; }
+        .hint { flex: none; font-size: ${f.hint}pt; color: #444; line-height: 1.35; white-space: nowrap; }
+        .rest { flex: none; max-width: 100%; font-size: ${f.rest}pt; color: #777; margin-top: 1mm; line-height: 1.3; letter-spacing: .04em;
+                text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    </style></head><body>${pages.join('')}${autoPrint ? '<script>window.onload = () => setTimeout(() => window.print(), 300);<\/script>' : ''}</body></html>`;
+}
+
+let stickerTables = [];
+function readStickerOptions() {
+    return { perPage: Number(document.querySelector('input[name="spPer"]:checked')?.value) || 9,
+             name: Number(document.getElementById('spName').value),
+             hint: document.getElementById('spHint').checked, rest: document.getElementById('spRest').checked };
+}
+
+function renderStickerPreview() {
+    const o = readStickerOptions();
+    const sheets = Math.ceil(stickerTables.length / o.perPage);
+    const { qr } = stickerLayout(stickerTables, o);
+    document.getElementById('spNameVal').textContent = `${o.name} %`;
+    document.getElementById('spInfo').textContent = `${stickerTables.length} QR en ${sheets === 1 ? '1 hoja' : `${sheets} hojas`} · cada QR mide ${(qr / 10).toFixed(1).replace('.', ',')} cm`;
+    // La vista previa es la misma hoja que se imprime (se ve la primera), achicada
+    document.getElementById('spFrame').srcdoc = stickersHtml(stickerTables, o, false);
+}
+
+function initStickerDialog() {
+    const dlg = document.getElementById('stickerDialog');
+    dlg.addEventListener('input', renderStickerPreview);
+    dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+    document.getElementById('spPrint').addEventListener('click', () => {
+        const o = readStickerOptions();
+        const w = window.open('', '_blank');
+        if (!w) { dlg.close(); toastMsg('Permití las ventanas emergentes para imprimir', 'warning'); return; }
+        w.document.write(stickersHtml(stickerTables, o, true));
+        w.document.close();
+        dlg.close();
+        orderingCfg.stickerPrint = o;
+        restRef().collection('config').doc('ordering').set({ stickerPrint: o }, { merge: true })
+            .catch(err => console.warn('No se guardaron las opciones de impresión', err));
+    });
+}
+
+function printStickers(tables) {
+    if (!tables.length) { toastMsg(isCatering() ? 'No hay clientes para imprimir' : 'No hay mesas para imprimir', 'info'); return; }
+    stickerTables = tables;
+    const o = stickerOptions();
+    document.querySelector(`input[name="spPer"][value="${o.perPage}"]`).checked = true;
+    document.getElementById('spName').value = o.name;
+    document.getElementById('spHint').checked = o.hint;
+    document.getElementById('spRest').checked = o.rest;
+    document.getElementById('spNameLabel').textContent = isCatering() ? 'Tamaño del nombre del cliente' : 'Tamaño del nombre de la mesa';
+    document.getElementById('stickerDialog').showModal();
+    renderStickerPreview();
 }
 
 // ══════════════════════════════════════════════════════════════

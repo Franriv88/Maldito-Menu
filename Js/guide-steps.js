@@ -191,7 +191,7 @@ const GUIDE_STEPS = {
                          <li><b>Probar</b> abre el menú tal como lo ve tu cliente.</li>
                        </ul>`
                     : `<ul>
-                         <li><b>Imprimir todos</b> arma una hoja A4 con un sticker por mesa: recortás y pegás.</li>
+                         <li><b>Imprimir todos</b> arma hojas A4 con un sticker por mesa: recortás y pegás. Elegís cuántos entran por hoja (9, 12, 20 o 30), el tamaño del nombre y qué textos mostrar.</li>
                          <li>También podés imprimir una sola mesa con su botón <b>Imprimir</b>.</li>
                          <li><b>Probar</b> abre el menú tal como lo ve el comensal de esa mesa.</li>
                        </ul>
