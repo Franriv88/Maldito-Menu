@@ -16,8 +16,8 @@ const GUIDE_STEPS = {
             title: '¿Ya tenés tu menú en PDF?',
             html: `<p>En <b>Diseño → Importar desde PDF</b> elegís el archivo y el sistema copia tu menú: secciones, productos, precios y notas, y también los colores, las tipografías, las columnas, el logo y el pie.</p>
                    <ul>
-                     <li>Marcá las <b>páginas</b> que son del menú (las que tienen precios ya vienen marcadas).</li>
-                     <li>Revisá la vista previa y elegí si <b>reemplaza</b> tu menú o se <b>agrega al final</b>.</li>
+                     <li>Marcá las <b>páginas</b> que son del menú (las que tienen precios ya vienen marcadas). Cada una queda como una <b>hoja</b> con su propio color de fondo.</li>
+                     <li>Revisá la vista previa (ahí podés cambiar los colores de cada hoja) y elegí si <b>reemplaza</b> tu menú o se <b>agrega al final</b>.</li>
                      <li>Después ajustás a mano lo que haga falta, como en cualquier menú.</li>
                    </ul>
                    <span class="gd-tip">Si no te gusta cómo quedó, «Volver al menú anterior» lo deja como estaba. Funciona con PDFs que tienen el texto escrito, no con fotos o escaneos.</span>`,
@@ -66,11 +66,12 @@ const GUIDE_STEPS = {
         {
             img: 'img/guide/editor-cols',
             title: 'La hoja en una o dos columnas',
-            html: `<p>En <b>Diseño → Columnas de la hoja</b> elegís si el menú va en <b>1</b> o <b>2 columnas</b>. Cada columna tiene sus propias secciones y productos.</p>
+            html: `<p>En <b>Diseño → Hojas y columnas</b> elegís si el menú va en <b>1</b> o <b>2 columnas</b>. Cada columna tiene sus propias secciones y productos.</p>
                    <ul>
                      <li>Para pasar una sección de una columna a la otra, arrastrala (mantenela presionada o agarrala de <b>⠿</b>).</li>
                      <li>Cada columna puede tener <b>fondo propio</b>, otro color de títulos y de productos, y el <b>borde de arriba en arco</b>.</li>
                    </ul>
+                   <p>Si tu carta tiene varias páginas, con <b>Agregar una hoja</b> sumás otra debajo, con su color de fondo, su título y sus columnas (ej. desayunos en claro y bebidas en oscuro).</p>
                    <span class="gd-tip">En el celular las columnas se muestran una debajo de la otra.</span>`,
         },
         {

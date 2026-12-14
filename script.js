@@ -238,64 +238,142 @@ const canAddSections = () => !!hasBenefit(window.userBenefits, 'extra_sections')
 
 function resolveSections(imageConfig, byCategory) {
     if (Array.isArray(imageConfig.sections) && imageConfig.sections.length) {
-        return imageConfig.sections.filter(s => s?.key).map(s => ({ key: s.key, cats: (s.cats || []).filter(Boolean), col: s.col === 1 ? 1 : 0 }));
+        return imageConfig.sections.filter(s => s?.key).map(s => ({ key: s.key, cats: (s.cats || []).filter(Boolean), col: s.col === 1 ? 1 : 0, sheet: Math.max(0, parseInt(s.sheet) || 0) }));
     }
     return orderedSections(SECCIONES_CONFIG, imageConfig.sectionOrder)
-        .map(sec => ({ key: sec.imgKey, cats: sec.categorias.filter((c, i) => i === 0 || (byCategory[c] || []).length), col: 0 }));
+        .map(sec => ({ key: sec.imgKey, cats: sec.categorias.filter((c, i) => i === 0 || (byCategory[c] || []).length), col: 0, sheet: 0 }));
 }
 
-// ── Columnas de la hoja (config/images.columns: 1 | 2) ───────
-// Con 2 columnas cada sección va en la suya (sections[].col: 0 izquierda, 1 derecha) y cada columna puede tener
-// su propio fondo, colores y borde superior en arco (config/images.colStyle: [{ bg, titleColor, textColor, arch }, …]).
-// Con 1 columna se conserva la columna de cada sección (por si se vuelve a 2). Igual en menu-viewers.js.
-window.menuColumns = 1;
-window.menuColStyle = [{}, {}];
+// ── Hojas y columnas (config/images.sheets) ──────────────────
+// El menú puede tener una o varias hojas, una debajo de la otra: cada sección va en la suya (sections[].sheet) y cada hoja
+// puede tener título, texto corto, fondo y colores propios ('' = los generales) y 1 o 2 columnas:
+//   sheets: [{ title, note, bg, titleColor, textColor, columns: 1|2, colStyle: [{ bg, titleColor, textColor, arch }, …] }, …]
+// Con 2 columnas cada sección va en la suya (sections[].col: 0 izquierda, 1 derecha). Con 1 columna se conserva la
+// columna de cada sección (por si se vuelve a 2). Sin «sheets» (menús anteriores): una sola hoja con images.columns e
+// images.colStyle, que se siguen escribiendo con lo de la primera. Igual en menu-viewers.js.
+const MAX_SHEETS = 12;
+const isHex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+function normalizeSheet(s) {
+    s = s || {};
+    return {
+        title: String(s.title || ''), note: String(s.note || ''),
+        bg: isHex(s.bg), titleColor: isHex(s.titleColor), textColor: isHex(s.textColor),
+        columns: s.columns === 2 ? 2 : 1,
+        colStyle: [0, 1].map(i => ({ ...(Array.isArray(s.colStyle) ? s.colStyle[i] : null) })),
+    };
+}
+const resolveSheets = cfg => (Array.isArray(cfg.sheets) && cfg.sheets.length
+    ? cfg.sheets.slice(0, MAX_SHEETS) : [{ columns: cfg.columns, colStyle: cfg.colStyle }]).map(normalizeSheet);
 
+window.menuSheets  = [normalizeSheet()];
+window.activeSheet = 0;   // la que se edita desde la barra lateral
+const currentSheet = () => window.menuSheets[window.activeSheet] || window.menuSheets[0];
+// Lo que se guarda en config/images
+const sheetFields = () => ({ sheets: window.menuSheets, columns: window.menuSheets[0].columns, colStyle: window.menuSheets[0].colStyle });
+
+function sheetHTML(sheet, i) {
+    return `<div class="menu-sheet" data-sheet="${i}">
+        <button class="sheet-tag" type="button" title="Editar el fondo, el título y las columnas de esta hoja">${licon('palette', 13)} <span></span></button>
+        <div class="sheet-head"></div>
+        ${columnsShellHTML(sheet.columns)}
+    </div>`;
+}
 function columnsShellHTML(n) {
     return `<div class="menu-cols cols-${n}">` +
         Array.from({ length: n }, (_, c) => `<div class="menu-col" data-col="${c}">${addSectionHTML()}</div>`).join('') +
         `</div>`;
 }
 
-// Fondo, colores y arco de cada columna (solo con 2 columnas)
+// Título, fondo y colores de cada hoja; fondo, colores y arco de cada columna (solo con 2 columnas)
 function applyColumnStyles() {
-    document.querySelectorAll('#admin-menu-container .menu-col').forEach(col => {
-        const st = window.menuColumns === 2 ? (window.menuColStyle[+col.dataset.col] || {}) : {};
-        const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
-        col.style.setProperty('--primary-color', hex(st.bg) || '');
-        if (!hex(st.bg)) col.style.removeProperty('--primary-color');
-        hex(st.titleColor) ? col.style.setProperty('--title-color', st.titleColor) : col.style.removeProperty('--title-color');
-        hex(st.textColor)  ? col.style.setProperty('--text-color', st.textColor)   : col.style.removeProperty('--text-color');
-        col.classList.toggle('col-colored', !!hex(st.bg));
-        col.classList.toggle('col-arch', !!hex(st.bg) && !!st.arch);
+    const sheets = window.menuSheets, many = sheets.length > 1;
+    const paint = (el, st) => [['--primary-color', st.bg], ['--title-color', st.titleColor], ['--text-color', st.textColor]]
+        .forEach(([k, v]) => (isHex(v) ? el.style.setProperty(k, v) : el.style.removeProperty(k)));
+    document.querySelectorAll('#admin-menu-container .menu-sheet').forEach(el => {
+        const i = +el.dataset.sheet, sheet = sheets[i] || normalizeSheet();
+        paint(el, sheet);
+        el.classList.toggle('sheet-colored', !!sheet.bg);
+        el.classList.toggle('sheet-active', many && i === window.activeSheet);
+        const tag = el.querySelector(':scope > .sheet-tag');
+        tag.hidden = !many;
+        tag.querySelector('span').textContent = `Hoja ${i + 1}`;
+        el.querySelector(':scope > .sheet-head').innerHTML =
+            (sheet.title ? `<p class="sheet-title">${esc(sheet.title)}</p>` : '') + (sheet.note ? `<p class="sheet-note">${esc(sheet.note)}</p>` : '');
+        el.querySelectorAll('.menu-col').forEach(col => {
+            const st = sheet.columns === 2 ? (sheet.colStyle[+col.dataset.col] || {}) : {};
+            paint(col, st);
+            col.classList.toggle('col-colored', !!isHex(st.bg));
+            col.classList.toggle('col-arch', !!isHex(st.bg) && !!st.arch);
+        });
     });
 }
 
-// Pasa el editor a 1 o 2 columnas sin recargar: las secciones se mueven a su columna
+const sheetEl = i => document.querySelector(`#admin-menu-container .menu-sheet[data-sheet="${i}"]`);
+
+// Pasa la hoja elegida a 1 o 2 columnas sin recargar: las secciones se mueven a su columna
 function setColumns(n, { save = true } = {}) {
-    const container = document.getElementById('admin-menu-container');
-    const shell = container?.querySelector('.menu-cols');
+    const el = sheetEl(window.activeSheet), shell = el?.querySelector(':scope > .menu-cols');
     if (!shell) return;
-    const sections = [...container.querySelectorAll('.menu-section[data-img-key]')];
+    const sheet = currentSheet();
+    const sections = [...shell.querySelectorAll('.menu-section[data-img-key]')];
     if (n === 2 && sections.length > 1 && !sections.some(s => s.dataset.col === '1')) {
         // Primera vez en 2 columnas: la mitad de abajo pasa a la derecha (después se acomodan arrastrando)
         const half = Math.ceil(sections.length / 2);
         sections.forEach((s, i) => { s.dataset.col = i < half ? '0' : '1'; });
     }
-    if (window.menuColumns === 2 && n === 1) {
+    if (sheet.columns === 2 && n === 1) {
         // De 2 a 1: primero la izquierda y después la derecha
         sections.sort((a, b) => (+a.dataset.col || 0) - (+b.dataset.col || 0));
     }
-    window.menuColumns = n;
+    sheet.columns = n;
     shell.outerHTML = columnsShellHTML(n);
-    const cols = container.querySelectorAll('.menu-col');
-    sections.forEach(s => {
-        const col = cols[n === 2 ? (+s.dataset.col || 0) : 0];
-        col.querySelector(':scope > .add-section-wrap').before(s);
-    });
+    placeSections(el, sections);
     applyColumnStyles();
     updateSectionMoveButtons();
-    if (save) saveSections({ columns: n });
+    if (save) saveSections(sheetFields());
+}
+// Pone las secciones (en orden) al final de su columna dentro de la hoja
+function placeSections(el, sections) {
+    const cols = el.querySelectorAll('.menu-col');
+    sections.forEach(s => (cols[cols.length === 2 ? (+s.dataset.col || 0) : 0]).querySelector(':scope > .add-section-wrap').before(s));
+}
+
+// Hoja nueva al final, con los colores de la elegida
+function addSheet() {
+    if (isReadonly || window.menuSheets.length >= MAX_SHEETS) return;
+    const base = currentSheet();
+    window.menuSheets.push(normalizeSheet({ bg: base.bg, titleColor: base.titleColor, textColor: base.textColor }));
+    const i = window.activeSheet = window.menuSheets.length - 1;
+    sheetEl(i - 1).insertAdjacentHTML('afterend', sheetHTML(window.menuSheets[i], i));
+    applyColumnStyles();
+    updateSectionMoveButtons();
+    syncColumnControls();
+    sheetEl(i).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    saveSections(sheetFields());
+}
+// Quita la hoja elegida; sus secciones pasan a la anterior (o a la siguiente, si es la primera)
+function removeSheet() {
+    if (isReadonly || window.menuSheets.length < 2) return;
+    const i = window.activeSheet, el = sheetEl(i), to = sheetEl(i ? i - 1 : 1);
+    const sections = [...el.querySelectorAll('.menu-section[data-img-key]')];
+    if (i) placeSections(to, sections);
+    else to.querySelectorAll('.menu-col').forEach((col, c, all) => {
+        col.prepend(...sections.filter(s => all.length === 1 || (+s.dataset.col || 0) === c));
+    });
+    el.remove();
+    window.menuSheets.splice(i, 1);
+    document.querySelectorAll('#admin-menu-container .menu-sheet').forEach((x, k) => { x.dataset.sheet = k; });
+    window.activeSheet = Math.max(0, i - 1);
+    applyColumnStyles();
+    updateSectionMoveButtons();
+    syncColumnControls();
+    saveSections(sheetFields());
+}
+function selectSheet(i, { scroll = false } = {}) {
+    window.activeSheet = i;
+    applyColumnStyles();
+    syncColumnControls();
+    if (scroll) sheetEl(i)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Título del editor: el guardado; si no hay, el nombre viejo (es lo que ya ve el público)
@@ -515,14 +593,16 @@ async function renderAdminMenu() {
         window.menuSections = resolveSections(imageConfig, byCategory);
         window.menuSections.forEach(s => { if (!s.cats.length) s.cats.push(newCatKey()); });
         const ctx = { imageConfig, sectionImage, catTitles, byCategory };
-        window.menuColumns  = imageConfig.columns === 2 ? 2 : 1;
-        window.menuColStyle = [0, 1].map(i => ({ ...(Array.isArray(imageConfig.colStyle) ? imageConfig.colStyle[i] : null) }));
-        container.innerHTML = columnsShellHTML(window.menuColumns);
-        const cols = container.querySelectorAll('.menu-col');
+        window.menuSheets  = resolveSheets(imageConfig);
+        window.activeSheet = 0;
+        container.innerHTML = window.menuSheets.map(sheetHTML).join('');
         window.menuSections
             .filter(s => canAddSections() || FREE_SECTIONS.includes(s.key))
-            .forEach(s => cols[window.menuColumns === 2 ? s.col : 0]
-                .querySelector(':scope > .add-section-wrap').insertAdjacentHTML('beforebegin', buildSectionHTML(s, ctx)));
+            .forEach(s => {
+                const i = Math.min(s.sheet, window.menuSheets.length - 1);
+                sheetEl(i).querySelector(`.menu-col[data-col="${window.menuSheets[i].columns === 2 ? s.col : 0}"] > .add-section-wrap`)
+                    .insertAdjacentHTML('beforebegin', buildSectionHTML(s, ctx));
+            });
         applyColumnStyles();
         syncColumnControls();
         container.addEventListener('click', handleContainerClick);
@@ -643,12 +723,13 @@ function addSectionHTML() {
         </div>`;
 }
 
+// p.sub (con nota: true): subtítulo que agrupa a los productos de abajo (ej. «MALBEC» dentro de «VINOS TINTOS»)
 // p.nota: aviso suelto (ej. «*Todos los cafés pueden ser fríos»): sin precio, en letra chica, no se pide desde la mesa
 function buildItemHTML(p) {
-    return `<div class="menu-item admin-item${p.nota ? ' is-note' : ''}"${p.nota ? ' data-nota="1"' : ''}>
+    return `<div class="menu-item admin-item${p.nota ? ' is-note' : ''}${p.sub ? ' is-sub' : ''}"${p.nota ? ' data-nota="1"' : ''}${p.sub ? ' data-sub="1"' : ''}>
         <div class="item-header">
-            <button class="note-badge" type="button" title="Es una nota (sin precio, en letra chica). Clic para convertirla en producto">${licon('sticky-note', 12)} Nota</button>
-            <span class="producto"><input class="input-product" value="${esc(p.nombre || '')}" placeholder="${p.nota ? 'Texto de la nota' : 'Nombre del producto'}"></span>
+            <button class="note-badge" type="button" title="${p.sub ? 'Es un subtítulo: agrupa a los productos de abajo. Clic para convertirlo en producto' : 'Es una nota (sin precio, en letra chica). Clic para convertirla en producto'}">${licon(p.sub ? 'heading' : 'sticky-note', 12)} ${p.sub ? 'Subtítulo' : 'Nota'}</button>
+            <span class="producto"><input class="input-product" value="${esc(p.nombre || '')}" placeholder="${p.sub ? 'Subtítulo' : p.nota ? 'Texto de la nota' : 'Nombre del producto'}"></span>
             <span class="precio">$<input class="input-price" type="number" value="${esc(p.precio ?? '')}" placeholder="—" min="0" title="Dejalo vacío para publicar el producto sin precio"></span>
         </div>
         <div class="item-details visible">
@@ -686,14 +767,18 @@ function handleDescriptionKeydown(e) {
 }
 
 function handleContainerClick(e) {
+    // Etiqueta «Hoja N»: la elige y abre sus controles
+    const sheetTag = e.target.closest('.sheet-tag');
+    if (sheetTag) { openSheetControls(+sheetTag.closest('.menu-sheet').dataset.sheet); return; }
     const deleteBtn = e.target.closest('.delete-item-btn');
     if (deleteBtn) { deleteBtn.closest('.admin-item').remove(); return; }
     // Nota → producto (vuelve a tener precio)
     const noteBadge = e.target.closest('.note-badge');
     if (noteBadge) {
         const item = noteBadge.closest('.admin-item');
-        item.classList.remove('is-note');
+        item.classList.remove('is-note', 'is-sub');
         delete item.dataset.nota;
+        delete item.dataset.sub;
         item.querySelector('.input-product').placeholder = 'Nombre del producto';
         item.querySelector('.input-price')?.focus();
         return;
@@ -1138,11 +1223,13 @@ function moveSection(section, dir) {
 // Secciones tal como están en el editor (orden y títulos de cada una)
 function currentSections() {
     const shown = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')].map(s => {
-        if (window.menuColumns === 2) s.dataset.col = s.closest('.menu-col')?.dataset.col || '0';
+        const sheet = +s.closest('.menu-sheet')?.dataset.sheet || 0;
+        if (window.menuSheets[sheet]?.columns === 2) s.dataset.col = s.closest('.menu-col')?.dataset.col || '0';
         return {
             key:  s.dataset.imgKey,
             cats: [...s.querySelectorAll('.cat-block')].map(b => b.dataset.catKey),
             col:  s.dataset.col === '1' ? 1 : 0,
+            sheet,
         };
     });
     // Las que no se muestran en el editor (plan sin secciones adicionales) conservan su lugar al final
@@ -1200,7 +1287,7 @@ async function removeCategoryBlock(block) {
 async function addSection(btn) {
     if (isReadonly) return;
     const wrap = btn?.closest('.add-section-wrap') || document.querySelector('#admin-menu-container .add-section-wrap');
-    const col = window.menuColumns === 2 ? (+wrap.closest('.menu-col')?.dataset.col || 0) : 0;
+    const col = +wrap.closest('.menu-col')?.dataset.col || 0;
     if (!canAddSections()) {
         const lock = wrap.querySelector('.add-section-lock');
         lock.hidden = false;
@@ -1357,7 +1444,8 @@ function initSectionDrag(container) {
         let col = cols[0], best = Infinity;
         cols.forEach(c => {
             const r = c.getBoundingClientRect();
-            const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+            const d = (x < r.left ? r.left - x : x > r.right ? x - r.right : 0)
+                + (y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0);   // con varias hojas, la que está a esa altura
             if (d < best) { best = d; col = c; }
         });
         if (!col) return;
@@ -1392,7 +1480,7 @@ function initSectionDrag(container) {
         const changed = !cancel && d.ph.previousElementSibling !== d.section && d.ph.nextElementSibling !== d.section;
         if (changed) d.ph.replaceWith(d.section); else d.ph.remove();
         if (!changed) return;
-        if (window.menuColumns === 2) d.section.dataset.col = d.section.closest('.menu-col')?.dataset.col || '0';
+        if (d.section.closest('.menu-cols.cols-2')) d.section.dataset.col = d.section.closest('.menu-col').dataset.col;
         updateSectionMoveButtons();
         d.section.classList.remove('just-moved'); void d.section.offsetWidth; d.section.classList.add('just-moved');
         saveSections();
@@ -1749,7 +1837,7 @@ async function guardarMenu() {
             if (nombre) {
                 productosParaGuardar.push({
                     nombre, precio: nota ? null : precio, categoria, descripcion,
-                    ...(nota ? { nota: true } : {}),
+                    ...(nota ? { nota: true } : {}), ...(nota && item.dataset.sub === '1' ? { sub: true } : {}),
                     orden: catIndex + 1,
                     ordenProducto: index
                 });
@@ -1801,7 +1889,7 @@ async function guardarMenu() {
         window.menuSections = currentSections();
         imageConfigActual.sections     = window.menuSections;
         imageConfigActual.sectionOrder = window.menuSections.map(s => s.key);
-        imageConfigActual.columns      = window.menuColumns === 2 ? 2 : 1;
+        Object.assign(imageConfigActual, sheetFields());
     }
     // Productos de secciones que este plan no muestra en el editor: se conservan tal cual
     const shownKeys  = [...document.querySelectorAll('#admin-menu-container .menu-section[data-img-key]')].map(s => s.dataset.imgKey);
@@ -2102,57 +2190,86 @@ function syncMenuBgFrameControls() {
     if (thumb) Object.assign(thumb.style, { backgroundPosition: `${editorMenuBg.posX}% ${editorMenuBg.posY}%`, backgroundSize: editorMenuBg.zoom === 100 ? '' : `${Math.max(100, editorMenuBg.zoom)}% auto` });
 }
 
-// ── Columnas de la hoja: controles de la barra lateral ────────
+// ── Hojas y columnas: controles de la barra lateral ───────────
+// Los recuadros (.col-style) son de la hoja elegida: data-sheet-style = la hoja, data-col = cada columna
 function syncColumnControls() {
-    const n = window.menuColumns === 2 ? 2 : 1;
-    document.querySelectorAll('#columnsCtrl .seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.value === n));
-    const box = document.getElementById('colStyleBox');
-    if (box) box.hidden = n !== 2;
-    document.querySelectorAll('#colStyleBox .col-style').forEach(sec => {
-        const st = window.menuColStyle[+sec.dataset.col] || {};
+    const sheets = window.menuSheets, many = sheets.length > 1, sheet = currentSheet();
+    const tabs = document.getElementById('sheetTabs');
+    if (!tabs) return;
+    tabs.innerHTML = many ? sheets.map((s, i) => `<button type="button" class="sheet-tab${i === window.activeSheet ? ' active' : ''}" data-i="${i}">
+        <i style="background:${s.bg || 'var(--primary-color)'}"></i>Hoja ${i + 1}</button>`).join('') : '';
+    document.getElementById('sheetAdd').hidden = sheets.length >= MAX_SHEETS;
+    document.getElementById('sheetBox').hidden = !many;
+    const setText = (id, v) => { const el = document.getElementById(id); if (el !== document.activeElement) el.value = v; };
+    setText('sheetTitle', sheet.title); setText('sheetNote', sheet.note);
+    document.querySelectorAll('#columnsCtrl .seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.value === sheet.columns));
+    document.getElementById('columnsLabel').textContent = many ? `La hoja ${window.activeSheet + 1} va en` : 'El menú va en';
+    document.getElementById('colStyleBox').hidden = sheet.columns !== 2;
+    document.querySelectorAll('[data-group="columns"] .col-style').forEach(sec => {
+        const st = sec.hasAttribute('data-sheet-style') ? sheet : (sheet.colStyle[+sec.dataset.col] || {});
         sec.querySelectorAll('input[type=checkbox][data-k]').forEach(cb => {
             const k = cb.dataset.k;
-            cb.checked = k === 'arch' ? !!st.arch : /^#[0-9a-f]{6}$/i.test(st[k] || '');
+            cb.checked = k === 'arch' ? !!st.arch : !!isHex(st[k]);
             const color = sec.querySelector(`input[type=color][data-k="${k}"]`);
             if (color) { if (cb.checked) color.value = st[k]; color.disabled = !cb.checked; }
         });
     });
     const sum = document.getElementById('sbSumColumns');
-    if (sum) sum.textContent = n === 2 ? '2 columnas' : '1 columna';
+    if (sum) sum.textContent = `${many ? `${sheets.length} hojas · ` : ''}${sheet.columns === 2 ? '2 columnas' : '1 columna'}`;
+}
+
+// Desde la etiqueta «Hoja N» del menú: la elige y muestra sus controles (en pantallas angostas abre el panel Diseño)
+function openSheetControls(i) {
+    selectSheet(i);
+    const openBtn = document.getElementById('sbOpenBtn');
+    if (openBtn?.offsetParent) openBtn.click();
+    const group = document.querySelector('.sb-group[data-group="columns"]');
+    if (!group) return;
+    group.open = true;
+    setTimeout(() => group.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }
 
 let colStyleSaveTimer = null;
 function initColumnControls() {
+    const group = document.querySelector('.sb-group[data-group="columns"]');
+    if (!group) return;
     document.querySelectorAll('#columnsCtrl .seg-btn').forEach(btn => btn.addEventListener('click', () => {
         if (isReadonly) return;
         const n = +btn.dataset.value;
-        if (n === window.menuColumns) return;
+        if (n === currentSheet().columns) return;
         setColumns(n);
         syncColumnControls();
     }));
-    const box = document.getElementById('colStyleBox');
-    const readBox = () => [...box.querySelectorAll('.col-style')].map(sec => {
-        const out = {};
-        sec.querySelectorAll('input[type=checkbox][data-k]').forEach(cb => {
-            const k = cb.dataset.k;
-            const color = sec.querySelector(`input[type=color][data-k="${k}"]`);
-            if (color) color.disabled = !cb.checked;
-            if (k === 'arch') out.arch = cb.checked;
-            else out[k] = cb.checked ? color.value : '';
-        });
-        return out;
+    document.getElementById('sheetTabs').addEventListener('click', e => {
+        const t = e.target.closest('.sheet-tab');
+        if (t) selectSheet(+t.dataset.i, { scroll: true });
     });
-    const onChange = (save) => {
-        window.menuColStyle = readBox();
+    document.getElementById('sheetAdd').addEventListener('click', addSheet);
+    document.getElementById('sheetRemove').addEventListener('click', removeSheet);
+
+    const onChange = (e, save) => {
+        const sheet = currentSheet(), sec = e.target.closest('.col-style');
+        if (e.target.id === 'sheetTitle') sheet.title = e.target.value.trim();
+        else if (e.target.id === 'sheetNote') sheet.note = e.target.value.trim();
+        else if (sec) {
+            const st = sec.hasAttribute('data-sheet-style') ? sheet : (sheet.colStyle[+sec.dataset.col] ||= {});
+            sec.querySelectorAll('input[type=checkbox][data-k]').forEach(cb => {
+                const k = cb.dataset.k;
+                const color = sec.querySelector(`input[type=color][data-k="${k}"]`);
+                if (color) color.disabled = !cb.checked;
+                st[k] = k === 'arch' ? cb.checked : cb.checked ? color.value : '';
+            });
+        } else return;
         applyColumnStyles();
         if (!save || isReadonly) return;
+        syncColumnControls();
         clearTimeout(colStyleSaveTimer);
         colStyleSaveTimer = setTimeout(() => restRef().collection('config').doc('images')
-            .set({ colStyle: window.menuColStyle }, { merge: true })
-            .catch(err => console.error('Error guardando las columnas:', err)), 250);
+            .set(sheetFields(), { merge: true })
+            .catch(err => console.error('Error guardando las hojas:', err)), 250);
     };
-    box?.addEventListener('input', () => onChange(false));
-    box?.addEventListener('change', () => onChange(true));
+    group.addEventListener('input', e => onChange(e, false));
+    group.addEventListener('change', e => onChange(e, true));
 }
 
 // ── Barra lateral del editor: grupos plegables con resumen y panel en pantallas angostas ──
@@ -2324,7 +2441,7 @@ function updateAdminHeader() {
         nameEl.style.display  = 'none';
         logoEl.src            = logoSrc;
         logoEl.style.display  = 'block';
-        logoEl.style.maxWidth = 'var(--logo-size, 200px)';
+        logoEl.style.maxWidth = 'min(100%, var(--logo-size, 200px))';
         logoEl.style.opacity  = 'var(--logo-opacity, 1)';
     } else {
         nameEl.style.display  = '';

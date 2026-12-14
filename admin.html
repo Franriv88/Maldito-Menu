@@ -17,9 +17,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="./Css/menu-styles.css?v=35">
+    <link rel="stylesheet" href="./Css/menu-styles.css?v=36">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=38">
+    <link rel="stylesheet" href="styles.css?v=39">
     <link rel="stylesheet" href="./Css/guide.css?v=1">
     <style>
         /* topbar heredado de styles.css */
@@ -254,16 +254,48 @@
             <!-- ── Columnas de la hoja ── -->
             <details class="sb-group" data-group="columns">
                 <summary><i data-lucide="columns-2" style="width:17px;height:17px"></i>
-                    <span class="sb-group-title"><b>Columnas de la hoja</b><small id="sbSumColumns"></small></span>
+                    <span class="sb-group-title"><b>Hojas y columnas</b><small id="sbSumColumns"></small></span>
                     <i data-lucide="chevron-down" class="sb-chev" style="width:16px;height:16px"></i></summary>
                 <div class="sb-group-body">
                     <div class="sidebar-section">
-                        <label class="ctrl-label">El menú va en</label>
+                        <label class="ctrl-label">Hojas del menú</label>
+                        <div class="sheet-tabs" id="sheetTabs"></div>
+                        <button type="button" class="btn-bg-upload sheet-add" id="sheetAdd"><i data-lucide="plus" style="width:14px;height:14px"></i> Agregar una hoja</button>
+                        <p class="ctrl-help">Como en un menú impreso: cada hoja puede tener su <b>color de fondo</b>, su título y sus columnas. Se ven una debajo de la otra.</p>
+                    </div>
+                    <div id="sheetBox" hidden>
+                        <div class="sidebar-section col-style" data-sheet-style>
+                            <label class="ctrl-label">Colores de esta hoja</label>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="bg"><span>Fondo propio</span></label>
+                                <input type="color" class="ctrl-color" data-k="bg" value="#3a281d">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="titleColor"><span>Color de títulos</span></label>
+                                <input type="color" class="ctrl-color" data-k="titleColor" value="#ffffff">
+                            </div>
+                            <div class="color-ctrl-row">
+                                <label class="bg-remove-toggle colst-toggle"><input type="checkbox" data-k="textColor"><span>Color de productos</span></label>
+                                <input type="color" class="ctrl-color" data-k="textColor" value="#ffffff">
+                            </div>
+                            <p class="ctrl-help">Sin marcar, usa los colores generales de «Colores y fondos».</p>
+                        </div>
+                        <div class="sidebar-section">
+                            <label class="ctrl-label" for="sheetTitle">Título de esta hoja (opcional)</label>
+                            <input type="text" class="sheet-input" id="sheetTitle" maxlength="80" placeholder="Ej: Almuerzo y cena">
+                            <label class="ctrl-label" for="sheetNote" style="margin-top:10px">Texto debajo del título (opcional)</label>
+                            <input type="text" class="sheet-input" id="sheetNote" maxlength="300" placeholder="Ej: Menú ejecutivo de lunes a viernes">
+                            <button type="button" class="sheet-remove" id="sheetRemove"><i data-lucide="trash-2" style="width:13px;height:13px"></i> Quitar esta hoja</button>
+                            <p class="ctrl-help">Si la quitás, sus secciones pasan a la hoja de al lado. No se borra ningún producto.</p>
+                        </div>
+                    </div>
+                    <div class="sidebar-section">
+                        <label class="ctrl-label" id="columnsLabel">El menú va en</label>
                         <div class="seg-control" id="columnsCtrl">
                             <button class="seg-btn active" data-value="1">1 columna</button>
                             <button class="seg-btn" data-value="2">2 columnas</button>
                         </div>
-                        <p class="ctrl-help">Con 2 columnas, cada una tiene sus propias secciones y productos. <b>Para mover una sección</b>, mantenela presionada (o agarrala de <b>⠿</b>) y arrastrala: arriba, abajo o a la otra columna. En el celular las columnas se muestran una debajo de la otra.</p>
+                        <p class="ctrl-help">Con 2 columnas, cada una tiene sus propias secciones y productos. <b>Para mover una sección</b>, mantenela presionada (o agarrala de <b>⠿</b>) y arrastrala: arriba, abajo, a la otra columna o a otra hoja. En el celular las columnas se muestran una debajo de la otra.</p>
                     </div>
                     <div id="colStyleBox" hidden>
                         <div class="sidebar-section col-style" data-col="0">
@@ -298,7 +330,7 @@
                             </div>
                             <label class="bg-remove-toggle"><input type="checkbox" data-k="arch"><span>Borde de arriba en arco (con fondo propio)</span></label>
                         </div>
-                        <p class="ctrl-help" style="padding:0 2px">Sin marcar, la columna usa los colores generales de «Colores y fondos».</p>
+                        <p class="ctrl-help" style="padding:0 2px">Sin marcar, la columna usa los colores de la hoja.</p>
                     </div>
                 </div>
             </details>
@@ -429,12 +461,12 @@
     <script src="./Js/benefits-config.js?v=7"></script>
     <script src="./Js/support-access.js?v=1"></script>
     <script src="./Js/fonts.js?v=2"></script>
-    <script src="./Js/guide-steps.js?v=9"></script>
+    <script src="./Js/guide-steps.js?v=10"></script>
     <script src="./Js/guide.js?v=1"></script>
-    <script src="script.js?v=49"></script>
+    <script src="script.js?v=50"></script>
     <script src="./Js/bulk-prices.js?v=3"></script>
-    <script src="./Js/pdf-menu-parser.js?v=1"></script>
-    <script src="./Js/pdf-import.js?v=2"></script>
+    <script src="./Js/pdf-menu-parser.js?v=2"></script>
+    <script src="./Js/pdf-import.js?v=3"></script>
     <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
 </body>
 </html>

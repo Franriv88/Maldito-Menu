@@ -177,6 +177,8 @@ header img { max-width: 300px; }
     justify-content: space-between;
     align-items: center;
 }
+/* El precio nunca queda pegado a un nombre largo (con los botones de pedir, las columnas ya tienen su espacio) */
+html:not([data-item-align="center"]):not([data-item-align="right"]) .menu-item:not(.admin-item) .item-header:not(:has(.to-add)) { gap: .6em; }
 
 .item-details {
     /* Estado inicial: oculto */
@@ -761,11 +763,32 @@ body.ordering-closed .to-banner { text-align: center; line-height: 1.45; padding
     .menu-col.col-arch { padding-top: 30%; }
 }
 
+/* ── Hojas (config/images.sheets): cada una con su fondo, colores y título ── */
+.menu-sheet { position: relative; }
+.menu-sheet.sheet-colored { background: var(--primary-color); color: var(--text-color); }
+.menu-sheet.sheet-colored .menu-section { background: transparent !important; }
+.menu-sheet.sheet-colored .menu-content h2 { border-bottom-color: color-mix(in srgb, var(--title-color) 30%, transparent); }
+.menu-sheet:has(> .sheet-head:not(:empty)) { padding-top: 1.6rem; }
+.sheet-head { padding: 0 1rem; text-align: center; }
+.sheet-title {
+    margin: 0 0 .5rem; color: var(--title-color); font-family: var(--title-font-family); line-height: 1.1; overflow-wrap: break-word;
+    font-size: clamp(1.5rem, calc(var(--title-font-size, 20px) * 1.4), 8vw);
+}
+.sheet-note { margin: 0 auto .7rem; max-width: 46em; color: var(--text-color); font-size: calc(var(--base-font-size, 14px) * .85); line-height: 1.45; white-space: pre-line; }
+
 /* ── Notas sueltas entre los productos (producto con nota: true, ej. «*Todos los cafés pueden ser fríos») ── */
 .menu-note {
     margin: .45rem 0 .8rem; text-align: center; font-style: italic; line-height: 1.3;
     font-size: calc(var(--base-font-size, 14px) * .82); color: var(--text-color); opacity: .85;
 }
+/* Subtítulo (nota con sub: true, ej. «MALBEC» dentro de «VINOS TINTOS»): agrupa a los productos de abajo */
+.menu-note.menu-sub {
+    margin: 1rem 0 .35rem; text-align: start; font-style: normal; font-weight: 700; opacity: 1;
+    font-size: calc(var(--base-font-size, 14px) * 1.05); color: var(--title-color);
+}
+.menu-content h2 + .menu-sub { margin-top: .4rem; }
+html[data-item-align="center"] .menu-sub { text-align: center; }
+html[data-item-align="right"]  .menu-sub { text-align: right; }
 
 /* ── Alineación de títulos y productos (styles.titleAlign / itemAlign → html[data-title-align|data-item-align]) ── */
 html[data-title-align="center"] .menu-content h2,

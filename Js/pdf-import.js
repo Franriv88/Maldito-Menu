@@ -4,10 +4,12 @@
 //    columnas, títulos, productos, precios, notas, encabezado y pie. La página se dibuja en un canvas para tomar
 //    los colores (fondo, fondo propio de cada columna y si tiene arco, color de títulos y de productos) y para
 //    recortar el encabezado (el logo, aunque sea un dibujo) como imagen PNG sin fondo.
-// 3. Vista previa con lo detectado y opciones (reemplazar o agregar al final; copiar o no el diseño).
+//    Cada página es una hoja del menú (config/images.sheets), con sus columnas y sus colores.
+// 3. Vista previa con lo detectado (los colores de cada hoja se pueden cambiar ahí) y opciones (reemplazar o agregar
+//    al final; copiar o no el diseño).
 // 4. Antes de escribir se guarda una copia del menú actual en config/importBackup: «Volver al menú anterior».
 // Usa globales de script.js: restRef, isReadonly, newCatKey, canAddSections, esc, licon, confirmModal,
-// uploadLogoToStorage, SOCIAL_NETS; y de Js/fonts.js: FONT_GROUPS, ALL_FONTS.
+// uploadLogoToStorage, SOCIAL_NETS, menuSheets, normalizeSheet, MAX_SHEETS; y de Js/fonts.js: FONT_GROUPS, ALL_FONTS.
 
 (function () {
     'use strict';
@@ -74,8 +76,40 @@
         return ok.length ? modeColor(ok) : null;
     }
 
+    // Dibujos del encabezado que siguen por debajo de él (ej. la cola de una letra grande del logo): se toman enteros.
+    // Las líneas largas o finas (la que separa las columnas) no son del logo: se devuelven aparte para sacarlas.
+    function hangingInk(px, bg, y0) {
+        const ink = (x, y) => x >= 0 && y >= 0 && x < px.w && y < px.h && dist(px.at(x, y), bg) > 40;
+        const mask = new Set(), lines = [], done = new Set();
+        let bottom = y0 - 1;
+        for (let sx = 2; sx < px.w - 2; sx++) {
+            if (!ink(sx, y0) || !ink(sx, y0 - 1) || done.has(y0 * px.w + sx)) continue;
+            const comp = [], stack = [[sx, y0]];
+            let minX = sx, maxX = sx, maxY = y0;
+            while (stack.length) {
+                const [x, y] = stack.pop(), k = y * px.w + x;
+                if (y < y0 || done.has(k) || !ink(x, y)) continue;
+                done.add(k); comp.push(k);
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+                stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+            }
+            if (maxY - y0 > px.h * 0.15 || maxX - minX < 6 || maxX - minX > px.w * 0.5) {
+                let top = y0;
+                while (top > 0 && ink(sx, top - 1) && !ink(sx - 8, top - 1) && !ink(sx + 8, top - 1)) top--;
+                let end = sx;
+                while (ink(end + 1, y0)) end++;
+                lines.push([sx, end, top]);
+                continue;
+            }
+            // Se incluye también el borde suavizado (1 px alrededor)
+            comp.forEach(k => [0, 1, -1, px.w, -px.w].forEach(d => mask.add(k + d)));
+            bottom = Math.max(bottom, maxY + 1);
+        }
+        return { mask, lines: lines.filter(([a, b]) => b - a < px.w * 0.02), bottom };
+    }
+
     // ── Diseño de la página: colores, columnas con fondo propio y logo ──
-    async function extractDesign(page, analysis) {
+    async function extractDesign(page, analysis, { withLogo = true } = {}) {
         const vp1 = page.getViewport({ scale: 1 });
         const s = Math.min(2.5, 1600 / vp1.width);
         const vp = page.getViewport({ scale: s });
@@ -131,13 +165,17 @@
 
         // Encabezado: todo lo dibujado arriba del primer título (logo, aunque sea un dibujo, y la bajada)
         let logo = null;
-        if (isFinite(analysis.header.bottom) && analysis.header.bottom > 8) {
+        if (withLogo && isFinite(analysis.header.bottom) && analysis.header.bottom > 8) {
             const bandH = Math.min(analysis.header.bottom * s, px.h * 0.4);
             const skip = cols.filter(c => c.colored && c.ex).map(c => [c.ex[0] - 5, c.ex[1] + 5]);
             let bx0 = Infinity, by0 = Infinity, bx1 = -1, by1 = -1;
-            for (let y = 2; y < bandH; y++) {
+            const sh = analysis.splitHeading;
+            const inHeading = (x, y) => sh && x >= sh.x0 * s - 4 && x <= sh.x1 * s + 4 && y >= sh.top * s - 6 && y <= sh.bottom * s + 4;
+            const hang = hangingInk(px, pageBg, Math.ceil(bandH));
+            const drawn = (x, y) => (y < bandH ? !inHeading(x, y) && !hang.lines.some(([a, b, top]) => x >= a - 1 && x <= b + 1 && y >= top) : hang.mask.has(y * px.w + x));
+            for (let y = 2; y < Math.max(bandH, hang.bottom + 1); y++) {
                 for (let x = 2; x < px.w - 2; x++) {
-                    if (skip.some(([a, b]) => x >= a && x <= b)) continue;
+                    if (!drawn(x, y) || skip.some(([a, b]) => x >= a && x <= b)) continue;
                     const i = (y * px.w + x) * 4;
                     const p = [px.data[i], px.data[i + 1], px.data[i + 2]];
                     if (dist(p, pageBg) > 40) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
@@ -155,6 +193,7 @@
                 // Se quita el color de fondo de la página (queda PNG transparente, sin bordes con halo)
                 for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
                     const si = ((y + by0) * px.w + (x + bx0)) * 4, di = (y * bw + x) * 4;
+                    if (!drawn(x + bx0, y + by0)) continue;
                     const c = [px.data[si], px.data[si + 1], px.data[si + 2]];
                     const a = Math.max(0, Math.min(1, (dist(c, pageBg) - 14) / 70));
                     for (let k = 0; k < 3; k++) img.data[di + k] = a > 0 ? Math.max(0, Math.min(255, (c[k] - (1 - a) * pageBg[k]) / a)) : 0;
@@ -199,6 +238,7 @@
         [/chalk|marker|sketch|amatic|kg|eraser/, 'Amatic SC'],
         [/typewriter|elite|courier/, 'Special Elite'],
         [/rockwell|slab|archer|museo ?slab/, 'Roboto Slab'],
+        [/cond|narrow|compressed/, 'Oswald'], [/commuters|extended|wide/, 'Montserrat'], [/archivo|grotes|gothic|sans/, 'Arial'],
         [/georgia/, 'Georgia'], [/verdana/, 'Verdana'], [/trebuchet/, 'Trebuchet MS'],
     ];
     const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -257,29 +297,40 @@
         return { n, page, analysis, chars: items.reduce((t, i) => t + i.str.trim().length, 0), products: products.length, priced: products.filter(p => p.precio != null).length };
     }
 
-    // ── Arma el menú a importar con las páginas elegidas ─────
-    function buildPlan(pages, design) {
-        const twoCols = pages.some(p => p.analysis.columns === 2);
-        const cols = [[], []];
-        const count = c => cols[c].reduce((t, s) => t + s.items.length, 0);
-        for (const p of pages) {
-            const a = p.analysis;
-            if (a.columns === 2) a.cols.forEach((col, i) => cols[i].push(...col.sections));
-            else cols[twoCols && count(1) < count(0) ? 1 : 0].push(...a.cols[0].sections);
-        }
+    // ── Arma el menú a importar: una hoja por página elegida ──
+    const flat = t => String(t || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+    function buildPlan(pages, designs) {
         const first = pages[0].analysis;
         const footerPage = pages.find(p => p.analysis.footer.lines.length);
         const footer = parseFooter(footerPage ? footerPage.analysis.footer.lines : []);
+        // «IG: @usuario» del encabezado → Instagram
+        const ig = pages.flatMap(p => p.analysis.header.lines).map(l => l.match(/^(?:ig|instagram)?\s*:?\s*@([\w.]{3,40})$/i)?.[1]).find(Boolean);
+        if (ig && !footer.socials.some(s => s.network === 'instagram')) footer.socials.push({ network: 'instagram', url: `https://instagram.com/${ig.toLowerCase()}` });
+
+        // Lo que se repite de una hoja a otra (encabezado y pie) va una sola vez
+        const seen = [flat(first.header.segments.map(s => s.text).join('')), ...(footerPage ? footerPage.analysis.footer.lines.map(flat) : [])];
+        const repeated = t => { const f = flat(t); return !f || seen.some(s => s.includes(f)); };
+        let heading = first.heading;
+        const sheets = pages.slice(0, MAX_SHEETS).map((p, i) => {
+            const a = p.analysis;
+            const cols = [0, 1].map(c => (a.cols[c]?.sections || [])
+                .map(s => ({ ...s, items: s.items.filter(it => !it.note || it.sub || !(footerPage && footerPage !== p) || !footerPage.analysis.footer.lines.some(l => flat(it.nombre).includes(flat(l)) && flat(l).length > 8)) }))
+                .filter(s => s.title || s.items.length));
+            // La 1.ª hoja ya tiene su encabezado copiado como imagen
+            // (salvo que esté escrito mitad arriba y mitad abajo de la página: ver splitHeading)
+            const title = (i ? a.heading && flat(a.heading) !== flat(heading) : a.splitHeading) ? a.heading : '';
+            if (a.heading) heading = a.heading;
+            const note = i ? a.header.lines.filter(l => !repeated(l)).join('\n').slice(0, 300) : '';
+            const { general, colStyle } = designColors(designs[i]);
+            return { n: p.n, columns: a.columns, cols, title, note, colors: general, colStyle };
+        });
+        // Colores generales del menú = los de la 1.ª hoja
         const scale = MENU_W / first.W;
         const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
-        const fonts = {
-            title: mapFont(first.fonts.title),
-            body: mapFont(first.fonts.name) || mapFont(first.fonts.desc),
-        };
+        // Tipografías: las de la primera página que las tenga claras
+        const font = k => pages.map(p => mapFont(p.analysis.fonts[k])).find(Boolean) || null;
         return {
-            columns: twoCols ? 2 : 1,
-            cols: cols.map(list => list.filter(s => s.title || s.items.length)),
-            footer, fonts, design,
+            sheets, footer, fonts: { title: font('title'), body: font('name') || font('desc') }, design: designs[0],
             sizes: {
                 fontSize: clamp(first.sizes.name * scale, 11, 20),
                 titleFontSize: clamp(first.sizes.title * scale, 14, 42),
@@ -428,8 +479,13 @@
         if (!pages.length) return;
         setBusy(true, 'Copiando el diseño…');
         try {
-            state.design = await extractDesign(pages[0].page, pages[0].analysis);
-            state.plan = buildPlan(pages, state.design);
+            const designs = [];
+            for (const [i, p] of pages.entries()) {
+                if (pages.length > 1) body().querySelector('.pim-loading p').textContent = `Copiando el diseño de la hoja ${i + 1} de ${pages.length}…`;
+                designs.push(await extractDesign(p.page, p.analysis, { withLogo: i === 0 }));
+            }
+            state.design = designs[0];
+            state.plan = buildPlan(pages, designs);
             state.busy = false;
             stepPreview();
         } catch (err) {
@@ -439,9 +495,8 @@
         }
     }
 
-    // Colores que se van a usar (los generales salen de la primera columna sin fondo propio)
-    function designColors() {
-        const d = state.design;
+    // Colores de una página (los de la hoja salen de la primera columna sin fondo propio)
+    function designColors(d) {
         const plain = d.cols.find(c => !c.colored) || d.cols[0] || {};
         const hex = c => (c ? toHex(c) : null);
         const general = { bg: hex(d.pageBg), title: hex(plain.titleColor) || hex(plain.textColor), text: hex(plain.textColor) || hex(plain.titleColor) };
@@ -458,35 +513,45 @@
 
     function stepPreview() {
         const { plan, design } = state;
-        const secCount = plan.cols.reduce((t, c) => t + c.length, 0);
-        const items = plan.cols.flat().flatMap(s => s.items);
+        const many = plan.sheets.length > 1, extra = canAddSections();
+        const secs = plan.sheets.flatMap(sh => sh.cols.flat());
+        const items = secs.flatMap(s => s.items);
         const prods = items.filter(i => !i.note).length, notes = items.length - prods;
-        const { general, colStyle } = designColors();
-        const sw = (c, label) => c ? `<span class="pim-sw"><i style="background:${c}"></i>${label}</span>` : '';
+        const noPrice = items.filter(i => !i.note && i.precio == null).length;
         const money = v => v == null ? '' : `$${Number(v).toLocaleString('es-AR')}`;
-        const colHTML = (list, i) => `
+        const colHTML = (sh, i) => `
             <div class="pim-col">
-                ${plan.columns === 2 ? `<p class="pim-col-h">${i ? 'Columna derecha' : 'Columna izquierda'}</p>` : ''}
-                ${list.map(s => `
+                ${sh.columns === 2 ? `<p class="pim-col-h">${i ? 'Columna derecha' : 'Columna izquierda'}</p>` : ''}
+                ${sh.cols[i].map(s => `
                     <details class="pim-sec">
                         <summary><b>${esc(s.title || 'Sin título')}</b><small>${s.items.filter(x => !x.note).length} productos</small></summary>
                         <ul>${s.items.map(it => it.note
-                            ? `<li class="note">${esc(it.nombre)}</li>`
+                            ? `<li class="${it.sub ? 'sub' : 'note'}">${esc(it.nombre)}</li>`
                             : `<li><span>${esc(it.nombre)}</span><em>${money(it.precio)}</em>${it.descripcion ? `<small>${esc(it.descripcion)}</small>` : ''}</li>`).join('')}</ul>
                     </details>`).join('') || '<p class="pim-hint">Sin secciones</p>'}
+            </div>`;
+        // Colores de cada hoja: se pueden cambiar antes de importar
+        const pick = (si, k, label) => `<label class="pim-sw"><input type="color" data-s="${si}" data-k="${k}" value="${plan.sheets[si].colors[k] || (k === 'bg' ? '#ffffff' : '#222222')}">${label}</label>`;
+        const sheetHTML = (sh, si) => `
+            <div class="pim-sheet">
+                <p class="pim-sheet-h"><b>${many ? `Hoja ${si + 1}` : 'Colores del menú'}</b>
+                    ${pick(si, 'bg', 'Fondo')}${pick(si, 'title', 'Títulos')}${pick(si, 'text', 'Productos')}
+                    ${sh.columns === 2 ? sh.colStyle.map((c, i) => c.bg ? `<span class="pim-sw"><i style="background:${c.bg}"></i>Columna ${i ? 'derecha' : 'izquierda'}${c.arch ? ' (en arco)' : ''}</span>` : '').join('') : ''}</p>
+                ${sh.title || sh.note ? `<p class="pim-sheet-t">${[sh.title && `<b>${esc(sh.title)}</b>`, sh.note && esc(sh.note)].filter(Boolean).join(' · ')}</p>` : ''}
+                <div class="pim-cols">${Array.from({ length: sh.columns }, (_, i) => colHTML(sh, i)).join('')}</div>
             </div>`;
         const fontLine = (f, label, fallback) => `<li><span>${label}</span><b>${f ? esc(f.name) : fallback}</b>${f?.from ? `<small>en el PDF: ${esc(f.from)}</small>` : ''}</li>`;
         body().innerHTML = `
             <div class="pim-preview">
                 <div class="pim-pageimg"></div>
                 <div class="pim-info">
-                    <p class="pim-stats"><b>${plan.columns === 2 ? '2 columnas' : '1 columna'}</b> · ${secCount} ${secCount === 1 ? 'sección' : 'secciones'} · ${prods} productos${notes ? ` · ${notes} ${notes === 1 ? 'nota' : 'notas'}` : ''}</p>
-                    <div class="pim-cols">${plan.cols.slice(0, plan.columns).map(colHTML).join('')}</div>
+                    <p class="pim-stats"><b>${many ? `${plan.sheets.length} hojas` : plan.sheets[0].columns === 2 ? '2 columnas' : '1 columna'}</b> · ${secs.length} ${secs.length === 1 ? 'sección' : 'secciones'} · ${prods} productos${notes ? ` · ${notes} ${notes === 1 ? 'nota o subtítulo' : 'notas y subtítulos'}` : ''}${noPrice ? ` · <b>${noPrice} sin precio</b>` : ''}</p>
+                    <p class="pim-hint" style="margin:-4px 0 10px">${many ? 'Cada página queda como una hoja con su propio fondo. ' : ''}Tocá un color si querés cambiarlo; después también se puede desde el editor.</p>
+                    ${many && !extra ? `<p class="pim-error">${licon('alert-triangle', 15)} Las hojas con fondos distintos necesitan secciones adicionales, que no están en tu plan: se va a importar todo en una sola hoja.</p>` : ''}
+                    <div class="pim-sheets">${plan.sheets.map(sheetHTML).join('')}</div>
                     <div class="pim-design">
                         <p class="pim-col-h">Diseño</p>
                         ${design.logo ? `<div class="pim-logo"><img src="${design.logo.dataUrl}" alt="Logo"><small>Encabezado copiado como imagen</small></div>` : ''}
-                        <div class="pim-sws">${sw(general.bg, 'Fondo')}${sw(general.title, 'Títulos')}${sw(general.text, 'Productos')}
-                            ${colStyle.map((c, i) => c.bg ? sw(c.bg, `Columna ${i ? 'derecha' : 'izquierda'}${c.arch ? ' (en arco)' : ''}`) : '').join('')}</div>
                         <ul class="pim-fonts">
                             ${fontLine(plan.fonts.title, 'Títulos', 'la actual')}
                             ${fontLine(plan.fonts.body, 'Productos', 'la actual')}
@@ -497,12 +562,15 @@
             </div>
             <div class="pim-opts">
                 <label><input type="radio" name="pim-mode" value="replace" checked> <span><b>Reemplazar mi menú actual</b><small>Se borran las secciones y productos que tenés ahora (queda una copia para volver atrás).</small></span></label>
-                <label><input type="radio" name="pim-mode" value="append"> <span><b>Agregar al final de mi menú</b><small>Se suma a lo que ya tenés.</small></span></label>
+                <label><input type="radio" name="pim-mode" value="append"> <span><b>Agregar al final de mi menú</b><small>Se suma a lo que ya tenés, en hojas nuevas con sus colores. Tu logo, tipografías y pie no cambian.</small></span></label>
                 <label class="pim-check"><input type="checkbox" name="pim-design" checked> <span><b>Copiar también el diseño</b><small>Colores, columnas, tipografías, tamaños, logo y pie. Si lo desmarcás, solo se copian los productos.</small></span></label>
             </div>`;
         const img = design.preview;
         img.className = 'pim-canvas';
         body().querySelector('.pim-pageimg').appendChild(img);
+        body().querySelectorAll('.pim-sheets input[type=color]').forEach(inp => inp.addEventListener('input', () => {
+            plan.sheets[+inp.dataset.s].colors[inp.dataset.k] = inp.value;
+        }));
         foot().innerHTML = `
             <button type="button" class="pim-btn" data-act="back">Volver</button>
             <button type="button" class="pim-btn primary" data-act="go">${licon('download', 15)} Importar</button>`;
@@ -561,7 +629,23 @@
             const used = [...current.map(s => s.key),
                 ...Object.keys(window.imageConfigLoaded || {}).map(k => (k.match(/^(img\d+)/) || [])[1]).filter(Boolean)];
             let nextNum = Math.max(4, ...used.map(k => parseInt(k.slice(3)) || 0)) + 1;
-            const nCols = withDesign ? plan.columns : (window.menuColumns || 1);
+
+            // Hojas: una por página, con sus colores. Los de la 1.ª pasan a ser los generales del menú (al reemplazar),
+            // y en las hojas que tienen esos mismos colores quedan vacíos: si después se cambia el general, cambian también.
+            // Sin copiar el diseño, o sin el beneficio de secciones adicionales, va todo en una sola hoja.
+            const useSheets = withDesign && extra;
+            const before = window.menuSheets.map(s => normalizeSheet(s));
+            const general = replace && withDesign ? plan.sheets[0].colors : null;
+            const own = (sh, k) => (sh.colors[k] && sh.colors[k] !== general?.[k] ? sh.colors[k] : '');
+            const asSheet = sh => normalizeSheet({
+                title: sh.title, note: sh.note, columns: sh.columns, colStyle: sh.colStyle,
+                bg: own(sh, 'bg'), titleColor: own(sh, 'title'), textColor: own(sh, 'text'),
+            });
+            let sheets;
+            if (useSheets) sheets = replace ? plan.sheets.map(asSheet) : [...before, ...plan.sheets.map(asSheet)].slice(0, MAX_SHEETS);
+            else if (withDesign && replace) sheets = [normalizeSheet({ columns: plan.sheets[0].columns, colStyle: plan.sheets[0].colStyle })];
+            else sheets = replace ? [normalizeSheet({ columns: before[0].columns, colStyle: before[0].colStyle })] : before;
+            const sheetOf = i => useSheets ? Math.min((replace ? 0 : before.length) + i, sheets.length - 1) : sheets.length - 1;
 
             // Secciones nuevas: una por título (sin el beneficio de secciones adicionales, todo en las 2 iniciales)
             const titles = {}, products = [], imagesPatch = {};
@@ -571,7 +655,7 @@
                 titles[key] = title || '';
                 items.forEach((it, i) => products.push({
                     nombre: it.nombre, precio: it.note ? null : it.precio, categoria: key, descripcion: it.descripcion || '',
-                    ...(it.note ? { nota: true } : {}), orden, ordenProducto: i,
+                    ...(it.note ? { nota: true } : {}), ...(it.sub ? { sub: true } : {}), orden, ordenProducto: i,
                 }));
                 orden++;
                 return key;
@@ -579,17 +663,17 @@
             let sections;
             if (extra) {
                 const fresh = [];
-                plan.cols.forEach((list, c) => list.forEach(s => {
+                plan.sheets.forEach((sh, i) => sh.cols.forEach((list, c) => list.forEach(s => {
                     const key = `img${nextNum++}`;
-                    fresh.push({ key, cats: [addCat(s.title, s.items)], col: plan.columns === 2 ? c : 0 });
+                    fresh.push({ key, cats: [addCat(s.title, s.items)], col: sh.columns === 2 ? c : 0, sheet: sheetOf(i) });
                     imagesPatch[`${key}_mode`] = 'text-only';
                     imagesPatch[`${key}_layout`] = 'normal';
-                }));
+                })));
                 sections = replace ? fresh : [...current, ...fresh];
             } else {
-                const base = replace ? [{ key: 'img1', cats: [], col: 0 }, { key: 'img2', cats: [], col: 1 }]
-                    : ['img1', 'img2'].map((k, i) => current.find(s => s.key === k) || { key: k, cats: [], col: i });
-                plan.cols.forEach((list, c) => list.forEach(s => base[plan.columns === 2 ? c : 0].cats.push(addCat(s.title, s.items))));
+                const base = replace ? [{ key: 'img1', cats: [], col: 0, sheet: 0 }, { key: 'img2', cats: [], col: 1, sheet: 0 }]
+                    : ['img1', 'img2'].map((k, i) => current.find(s => s.key === k) || { key: k, cats: [], col: i, sheet: 0 });
+                plan.sheets.forEach(sh => sh.cols.forEach((list, c) => list.forEach(s => base[sh.columns === 2 ? c : 0].cats.push(addCat(s.title, s.items)))));
                 if (replace) base.forEach(s => { imagesPatch[`${s.key}_mode`] = 'text-only'; imagesPatch[`${s.key}_layout`] = 'normal'; });
                 sections = replace ? base.filter(s => s.cats.length) : [...base, ...current.filter(s => !['img1', 'img2'].includes(s.key))];
             }
@@ -606,14 +690,13 @@
             await ref.collection('config').doc('images').set({
                 ...imagesPatch,
                 sections, sectionOrder: sections.map(s => s.key),
-                ...(withDesign ? { columns: nCols, colStyle: designColors().colStyle.map(c => ({ bg: c.bg || '', titleColor: c.titleColor || '', textColor: c.textColor || '', arch: !!c.arch })) } : {}),
+                sheets, columns: sheets[0].columns, colStyle: sheets[0].colStyle,
             }, { merge: true });
             await ref.collection('config').doc('categoryTitles').set(titles, { merge: true });
 
-            // Diseño
-            if (withDesign) {
+            // Diseño general (al agregar, el menú conserva el suyo: los colores nuevos van en sus hojas)
+            if (withDesign && replace) {
                 body().querySelector('.pim-loading p').textContent = 'Copiando el diseño…';
-                const { general } = designColors();
                 const styles = {
                     ...(general.bg ? { bgMenu: general.bg } : {}),
                     ...(general.title ? { titleColor: general.title } : {}),

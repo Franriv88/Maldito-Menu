@@ -429,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const logoSrc = stylesConfig.logoBase64 || restData.logoUrl;
         const mode    = stylesConfig.headerMode || (logoSrc ? 'logo' : 'text');
         if (mode === 'logo' && logoSrc) {
-            header.innerHTML = `<img src="${logoSrc}" alt="${restData.nombre || ''}" style="max-width:var(--logo-size,200px);opacity:var(--logo-opacity,1)">`;
+            header.innerHTML = `<img src="${logoSrc}" alt="${restData.nombre || ''}" style="max-width:min(100%, var(--logo-size,200px));opacity:var(--logo-opacity,1)">`;
         } else {
             header.innerHTML = `<h1>${restData.nombre || ''}</h1>`;
         }
@@ -562,23 +562,40 @@ document.addEventListener('DOMContentLoaded', () => {
         if (Array.isArray(imageConfig.sections) && imageConfig.sections.length) {
             sections = imageConfig.sections.filter(s => s?.key).map(s => {
                 const legacy = SECCIONES_CONFIG.find(x => x.imgKey === s.key);
-                return { imgKey: s.key, categorias: (s.cats || []).filter(Boolean), layout: legacy?.layout || 'normal', col: s.col === 1 ? 1 : 0 };
+                return { imgKey: s.key, categorias: (s.cats || []).filter(Boolean), layout: legacy?.layout || 'normal', col: s.col === 1 ? 1 : 0, sheet: Math.max(0, parseInt(s.sheet) || 0) };
             });
         } else {
             const order = Array.isArray(imageConfig.sectionOrder) ? imageConfig.sectionOrder : [];
             const pos = k => { const i = order.indexOf(k); return i === -1 ? 100 + SECCIONES_CONFIG.findIndex(x => x.imgKey === k) : i; };
             sections = [...SECCIONES_CONFIG].sort((a, b) => pos(a.imgKey) - pos(b.imgKey));
         }
-        // Hoja en 2 columnas (config/images.columns): cada sección va en la suya (sections[].col), y cada columna
-        // puede tener fondo, colores y arco propios (config/images.colStyle). Igual que en script.js.
-        const twoCols = imageConfig.columns === 2;
-        let colEls = null;
-        if (twoCols) {
+        // Hojas (config/images.sheets): cada sección va en la suya (sections[].sheet), con su título, fondo y colores, y en
+        // 1 o 2 columnas (sections[].col), que también pueden tener fondo, colores y arco propios. Sin «sheets»: una sola
+        // hoja con images.columns e images.colStyle. Igual que en script.js.
+        const sheets = Array.isArray(imageConfig.sheets) && imageConfig.sheets.length
+            ? imageConfig.sheets.slice(0, 12).map(s => s || {}) : [{ columns: imageConfig.columns, colStyle: imageConfig.colStyle }];
+        const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+        const sheetEls = sheets.map(sheet => {
+            const root = document.createElement('div');
+            root.className = 'menu-sheet' + (hex(sheet.bg) ? ' sheet-colored' : '');
+            if (hex(sheet.bg)) root.style.setProperty('--primary-color', sheet.bg);
+            if (hex(sheet.titleColor)) root.style.setProperty('--title-color', sheet.titleColor);
+            if (hex(sheet.textColor))  root.style.setProperty('--text-color', sheet.textColor);
+            // Botones de pedir desde la mesa: con los colores de esta hoja
+            if (hex(sheet.bg)) { root.style.setProperty('--to-accent', 'var(--title-color)'); root.style.setProperty('--to-surface', 'var(--primary-color)'); }
+            const head = [['sheet-title', sheet.title], ['sheet-note', sheet.note]].filter(([, t]) => String(t || '').trim());
+            if (head.length) {
+                const el = document.createElement('div');
+                el.className = 'sheet-head';
+                head.forEach(([cls, t]) => { const p = document.createElement('p'); p.className = cls; p.textContent = TC(String(t).trim()); el.appendChild(p); });
+                root.appendChild(el);
+            }
+            menuContainer.appendChild(root);
+            if (sheet.columns !== 2) return { root, cols: [root, root] };
             const wrap = document.createElement('div');
             wrap.className = 'menu-cols cols-2';
-            const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
-            colEls = [0, 1].map(i => {
-                const st = (Array.isArray(imageConfig.colStyle) && imageConfig.colStyle[i]) || {};
+            const cols = [0, 1].map(i => {
+                const st = (Array.isArray(sheet.colStyle) && sheet.colStyle[i]) || {};
                 const el = document.createElement('div');
                 el.className = 'menu-col' + (hex(st.bg) ? ' col-colored' : '') + (hex(st.bg) && st.arch ? ' col-arch' : '');
                 if (hex(st.bg)) el.style.setProperty('--primary-color', st.bg);
@@ -587,8 +604,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 wrap.appendChild(el);
                 return el;
             });
-            menuContainer.appendChild(wrap);
-        }
+            root.appendChild(wrap);
+            return { root, wrap, cols };
+        });
         sections.forEach(sec => {
             // Diseño de la sección: text-image (por defecto), text-text (2 columnas),
             // image-wide (SOLO la imagen a lo ancho: los productos de la sección no se muestran) o text-only (sin imagen)
@@ -625,7 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (title) contentHTML += `<h2>${TCH(title)}</h2>`;
                 productos.forEach(item => {
                     if (item.nota) {   // aviso suelto: sin precio y no se pide desde la mesa
-                        contentHTML += `<p class="menu-note">${TCH(item.nombre)}</p>`;
+                        contentHTML += `<p class="menu-note${item.sub ? ' menu-sub' : ''}">${TCH(item.nombre)}</p>`;
                         return;
                     }
                     const desc = String(TC(String(item.descripcion || '').trim()) || '').trim();   // sin descripción: no se despliega
@@ -650,10 +668,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="menu-image-layer"
                          style="aspect-ratio:${refW} / ${heightVal};background-image:url('${imgSrc}');background-position:${posX}% ${posY}%;background-size:auto ${zoom}%;transform:translate(${shiftX}%, ${shiftY}%)${flipH ? ' scaleX(-1)' : ''};"></div>
                 </div>` : ''}`;
-            (colEls ? colEls[sec.col === 1 ? 1 : 0] : menuContainer).appendChild(sectionEl);
+            sheetEls[Math.min(sec.sheet || 0, sheetEls.length - 1)].cols[sec.col === 1 ? 1 : 0].appendChild(sectionEl);
         });
         // Una columna que quedó vacía no ocupa lugar: la otra usa todo el ancho
-        colEls?.forEach(el => { if (!el.children.length) el.remove(); });
+        sheetEls.forEach(({ root, wrap, cols }) => {
+            if (wrap) cols.forEach(el => { if (!el.children.length) el.remove(); });
+            if (!root.querySelector('.menu-section')) root.remove();   // hoja sin productos: no se muestra
+        });
 
         // Guía de primera visita (con ?mesa= la decide table-ordering.js según si se puede pedir)
         if (!new URLSearchParams(location.search).has('mesa')) window.MenuGuide.show('view');

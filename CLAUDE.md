@@ -56,11 +56,13 @@ Js/guide-steps.js   Textos de cada paso (editor y pedidos; pedidos tiene variant
                     reales en img/guide/{id}-{n}[c]-{dark|light}.webp: si cambia la pantalla, actualizar texto y captura
                     (y subir GUIDE_IMG_VERSION) · estilos en Css/guide.css
 Js/pdf-menu-parser.js Lee la estructura de un menú del texto de un PDF (sin DOM; se puede probar en Node con pdfjs-dist):
-                    columnas (franja vertical del medio sin texto), títulos (letra ≥ 1,3× el cuerpo), productos (negrita
-                    más usada), precios, notas sueltas, encabezado (arriba del 1.er título) y pie
+                    columnas (franja vertical del medio sin texto, que no sea la de los precios), títulos (letra ≥ 1,3× el cuerpo), productos (negrita
+                    más usada), precios, notas sueltas, encabezado (arriba del 1.er título) y pie.
+                    Sin negritas (o si quedan precios sueltos) manda el precio (`priceCols`): cada precio se une al texto a su altura y de
+                    ahí sale qué letra es nombre, descripción o subtítulo
 Js/pdf-import.js    «Importar desde PDF» del editor: PDF.js (jsDelivr) → páginas → parser + colores tomados de la página
                     dibujada en canvas (fondo, columna con fondo propio/arco, color de títulos/productos) + encabezado
-                    recortado como PNG sin fondo (logo). Antes de escribir guarda config/importBackup («Volver al menú anterior»)
+                    recortado como PNG sin fondo (logo). Cada página = una hoja (images.sheets) con sus colores, editables en la vista previa. Antes de escribir guarda config/importBackup («Volver al menú anterior»)
 functions/index.js  Cloud Functions: OTP, pagos MP, cupones, placeOrder, printerPoll
 Js/bulk-prices.js   «Cambiar todos los precios» del editor (+/− % o monto fijo; beneficio opt-in `bulk_prices`): cambia los inputs en
                     pantalla, se deshace ahí mismo y se publica con «Guardar menú» (evento `menusaved`)
@@ -111,7 +113,8 @@ Para HTML estático usar `<i data-lucide="name"></i>` + llamar `lucide.createIco
 restaurants/{restaurantId}/
   productos/          ← items del menú
     {docId}: { nombre, precio, categoria, descripcion, orden, ordenProducto, nota? }
-             ← nota: true = aviso suelto (sin precio, letra chica, no se pide desde la mesa; ej. «*Todos los cafés…»)
+             ← nota: true = aviso suelto (sin precio, letra chica, no se pide desde la mesa; ej. «*Todos los cafés…»);
+                          con sub: true es un subtítulo que agrupa a los de abajo (ej. «MALBEC»)
 
   config/
     styles:      { fontFamily, titleFontFamily, fontSize, titleFontSize,
@@ -131,6 +134,9 @@ restaurants/{restaurantId}/
                    img1_mode: text-image | text-text (2 columnas) | image-wide (SOLO imagen a lo ancho; sus productos no se muestran)
                               | text-only (sin imagen, productos a todo el ancho; lo usan las secciones importadas de un PDF),
                    columns: 1 | 2  ← hoja en 2 columnas, cada sección en la suya (sections[].col 0 izq / 1 der). En celular se apilan
+                   sheets: [{ title, note, bg, titleColor, textColor, columns, colStyle }, …]  ← hojas, una debajo de la otra ('' = colores
+                                                                                     generales); sections[].sheet dice en cuál va cada sección.
+                                                                                     Sin el campo: una hoja con columns/colStyle (que siguen siendo los de la 1.ª)
                    colStyle: [{ bg, titleColor, textColor, arch }, …]  ← por columna ('' = colores generales; arch = arco arriba) }
                  ← text-text / image-wide requieren el beneficio opt-in "section_layouts" del plan
     images.sections: [{ key: 'img1', cats: ['CAFÉ DE ESPECIALIDAD'], col: 0 }, { key: 'img5', cats: ['c_lx2k9a', …], col: 1 }, …]

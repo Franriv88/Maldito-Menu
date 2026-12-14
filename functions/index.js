@@ -1690,13 +1690,14 @@ exports.translateMenu = onRequest(
         if (memo && Date.now() - memo.at < 60000) { res.json({ map: memo.map }); return; }
 
         const restRef = db.collection("restaurants").doc(r);
-        const [restSnap, prods, titlesSnap, footerSnap, cacheSnap, stylesSnap] = await Promise.all([
+        const [restSnap, prods, titlesSnap, footerSnap, cacheSnap, stylesSnap, imagesSnap] = await Promise.all([
             restRef.get(),
             restRef.collection("productos").get(),
             restRef.collection("config").doc("categoryTitles").get(),
             restRef.collection("config").doc("footer").get(),
             restRef.collection("translations").doc(lang).get(),
             restRef.collection("config").doc("styles").get(),
+            restRef.collection("config").doc("images").get(),
         ]);
         if (!restSnap.exists) { res.status(404).json({ error: "Restaurante no encontrado" }); return; }
         // Solo los idiomas que el restaurante ofrece (styles.menuLangs; sin configurar: inglés)
@@ -1718,6 +1719,8 @@ exports.translateMenu = onRequest(
         });
         Object.values(titlesSnap.data() || {}).forEach(add);
         add((footerSnap.data() || {}).notice);
+        const sheets = (imagesSnap.data() || {}).sheets;   // título y texto de cada hoja
+        if (Array.isArray(sheets)) sheets.forEach(s => { add(s?.title); add(s?.note); });
 
         const hash = s => crypto.createHash("sha1").update(s).digest("hex").slice(0, 24);
         const cached = (cacheSnap.data() || {}).t || {};

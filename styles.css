@@ -1761,7 +1761,44 @@ body.light .range-ends small { color: rgba(60,42,20,.5); }
 .col-style .ctrl-color:disabled { opacity: .3; cursor: not-allowed; }
 #colStyleBox[hidden] { display: none; }
 
+/* Hojas del menú */
+#sheetBox[hidden], .sheet-tag[hidden], .sheet-add[hidden] { display: none !important; }
+.sheet-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet-tabs:empty { display: none; }
+.sheet-tab {
+    display: inline-flex; align-items: center; gap: 7px; padding: .4rem .7rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: .78rem;
+    background: transparent; color: #ddd0bb; border: 1px solid rgba(200,184,154,.35);
+}
+.sheet-tab i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(200,184,154,.6); }
+.sheet-tab.active { border-color: #c8b89a; background: rgba(200,184,154,.18); font-weight: 600; }
+.sheet-add, .sheet-remove { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 10px; padding: .5rem .6rem; font-size: .8rem; }
+.sheet-remove { background: none; border: 1px solid rgba(224,105,122,.45); color: #e0697a; border-radius: 8px; cursor: pointer; font-family: inherit; }
+.sheet-remove:hover { background: rgba(224,105,122,.12); }
+.sheet-input { width: 100%; padding: .5rem .6rem; border-radius: 8px; border: 1px solid rgba(200,184,154,.3); background: #111; color: #ddd0bb; font: inherit; font-size: .82rem; }
+body.light .sheet-input { background: #fff; color: #3a2e22; border-color: rgba(100,80,50,.28); }
+body.light .sheet-tab { color: #3a2e22; border-color: rgba(107,81,53,.35); }
+body.light .sheet-tab.active { border-color: #6b5135; background: rgba(107,81,53,.12); }
+body.light .sheet-remove { color: #b03a4b; }
+.sheet-tag {
+    position: absolute; top: 6px; left: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+    font: 600 .7rem/1.2 system-ui, sans-serif; cursor: pointer; background: rgba(20,18,16,.78); color: #e9ddc8; border: 1px solid rgba(200,184,154,.4);
+}
+.sheet-tag:hover { background: #14120f; color: #fff; }
+.admin-page .menu-sheet + .menu-sheet { border-top: 2px dashed rgba(200,184,154,.4); }
+.admin-page .menu-sheet.sheet-active > .sheet-tag { background: #c8b89a; color: #161412; }
+body.preview-mode .sheet-tag { display: none; }
+.admin-item.is-note.is-sub .input-product { font-style: normal; font-weight: 700; font-size: 1em; }
+
 /* Importar desde PDF */
+.pim-sheets { display: grid; gap: 10px; }
+.pim-sheet { border: 1px solid rgba(200,184,154,.22); border-radius: 12px; padding: 10px 12px; }
+.pim-sheet-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 8px; font-size: .82rem; }
+.pim-sheet-h b { margin-right: auto; }
+.pim-sheet-t { margin: -2px 0 8px; font-size: .76rem; color: rgba(221,208,187,.65); }
+.pim-sw input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid rgba(200,184,154,.45); border-radius: 6px; background: none; cursor: pointer; }
+.pim-sec li.sub { display: block; font-weight: 700; }
+body.light .pim-sheet { border-color: rgba(100,80,50,.25); }
+body.light .pim-sheet-t { color: rgba(58,46,34,.7); }
 .pdf-import-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 10px; padding: .55rem .6rem; font-size: .8rem; }
 .pdf-undo-btn { display: inline-flex; align-items: center; gap: 5px; margin: 10px 0 0; }
 .pdf-undo-btn[hidden] { display: none; }
