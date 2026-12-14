@@ -307,6 +307,8 @@ Los inputs hardcodeados con `background: #111` necesitan override `body.light` p
   primer cobro con descuento. Cubre **meses enteros** (`durationMonths`: 14 días = 1 mes) y solo esos meses del período (`priceParts`); no se acumula con el descuento por período (rige el mayor).
   `syncBillingAmount` deja en MP el monto del próximo débito después de cada cobro, mejora o canje (así vuelve al precio normal);
   si MP falla, el webhook responde 500 para que MP reintente. La cuenta está duplicada en Js/benefits-config.js (`discountedPrice`).
+- **Dar días** (superadmin → Clientes, `grantDays`): extiende la prueba o el vencimiento; a una cuenta sin plan o vencida le reactiva la prueba.
+  Con débito automático autorizado no se puede (Mercado Pago cobraría igual en su fecha).
 - **Precio pactado**: `billing.monthlyPrice/periodDiscount`. Cambiar los precios de la lista no cambia lo que paga quien ya está suscripto.
 
 1. `checkout.html` llama a `createPayment {planId, period}` (con `preview: true` solo cotiza) → guarda la

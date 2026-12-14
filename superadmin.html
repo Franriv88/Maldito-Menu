@@ -263,6 +263,9 @@
             color: rgba(220,80,80,.7);
         }
         .sa-btn-delete:hover { background: rgba(180,30,40,.18); color:#e06070; }
+        .gd-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; font-size: .82rem; }
+        .gd-days .sa-btn { font-size: .82rem; padding: .5rem .9rem; }
+        .gd-days input { width: 70px; margin-left: 6px; padding: .45rem .5rem; background: #111; border: 1px solid rgba(200,184,154,.3); border-radius: 8px; color: #e6dac6; font: inherit; text-align: center; }
         .sa-btn-view {
             background: rgba(124,108,92,.08);
             border-color: rgba(124,108,92,.28);
@@ -1247,6 +1250,7 @@ function renderTable() {
                <button class="sa-btn sa-btn-delete" onclick="deleteUser('${u.uid}','${safeName}')">${licon('trash-2',12)} Eliminar</button>`
             : `${viewBtn}
                ${status === 'trial' ? `<button class="sa-btn sa-btn-block" onclick="endTrial('${u.uid}','${safeName}')" title="Termina la prueba gratis ahora: el cliente tiene que elegir un plan para seguir editando">${licon('hourglass',12)} Terminar prueba</button>` : ''}
+               <button class="sa-btn sa-btn-view" onclick="giveDays('${u.uid}','${safeName}')" title="Regalar días: más prueba gratis o más tiempo del plan">${licon('calendar-plus',12)} Dar días</button>
                <button class="sa-btn sa-btn-paid"  onclick="markPaid('${u.uid}')">${licon('credit-card',12)} Marcar pagado</button>
                <button class="sa-btn sa-btn-block"  onclick="setStatus('${u.uid}','blocked')">${licon('ban',12)} Bloquear</button>
                <button class="sa-btn sa-btn-delete" onclick="deleteUser('${u.uid}','${safeName}')">${licon('trash-2',12)} Eliminar</button>`;
@@ -1284,6 +1288,74 @@ function renderTable() {
 }
 
 // ── Actions ───────────────────────────────────────────────────
+
+// Regalar días a un cliente. Qué cambia según cómo esté su cuenta: { until, text, fields } o { error }
+//  - en prueba → la prueba termina después · con plan sin débito automático → el plan vence después
+//  - sin plan o vencido → vuelve a la prueba gratis (todo incluido) por esos días
+//  - con débito automático → no se puede: la fecha del cobro la tiene Mercado Pago y le cobraría igual ese día
+function grantDays(sub, days, now = Date.now()) {
+    sub = sub || {};
+    const inf = subscriptionInfo(sub, { tiers: appPlans, periods: appPeriods }, now), ts = ms => firebase.firestore.Timestamp.fromMillis(ms);
+    if (inf.state === 'blocked') return { error: 'La cuenta está bloqueada.' };
+    if (inf.state === 'pending') return { error: 'Tiene un pago en proceso. Esperá a que se confirme.' };
+    if (sub.billing?.status === 'authorized') {
+        const next = inf.until > now ? ` el <b>${fmtDay(inf.until)}</b>` : '';
+        return { error: `Tiene el débito automático activo y Mercado Pago le va a cobrar${next} aunque le des días. Para regalarle tiempo, primero cancelá su renovación (botón Eliminar → «No eliminar: solo cancelar la renovación»), dale los días y pedile que vuelva a elegir su plan: el primer cobro va a ser cuando terminen.` };
+    }
+    const gift = { daysGranted: { days, at: ts(now) } };
+    if (inf.state === 'active') {
+        if (!inf.until) return { error: 'Su plan no tiene fecha de vencimiento.' };
+        const until = inf.until + days * 864e5;
+        return { until, text: 'Su plan vence', fields: { ...gift, paidUntil: ts(until),
+            ...(inf.scheduled && { scheduled: { startsAt: ts(inf.scheduled.startsAt + days * 864e5) } }) } };
+    }
+    const until = (inf.state === 'trial' ? inf.until : now) + days * 864e5;
+    return { until, text: inf.state === 'trial' ? 'Su prueba gratis termina' : 'Vuelve a tener la prueba gratis, con todo incluido, hasta',
+        fields: { ...gift, trialEndsAt: ts(until), ...(inf.state !== 'trial' && { status: 'trial', trialUsed: true, scheduled: firebase.firestore.FieldValue.delete() }) } };
+}
+
+async function giveDays(uid, name) {
+    const u = allUsers.find(x => x.uid === uid), first = grantDays(u?.subscription, 1);
+    if (first.error) { Swal.fire({ icon: 'info', title: 'No se le pueden dar días', html: `<span style="font-size:.88rem">${first.error}</span>`, ...SWAL_DARK }); return; }
+    const { value: days } = await Swal.fire({
+        title: `Dar días a ${esc(name)}`,
+        html: `<div class="gd-days">${[7, 14, 30].map(n => `<button type="button" class="sa-btn sa-btn-view" data-n="${n}">${n} días</button>`).join('')}
+                <label>Otra cantidad <input id="gdDays" type="number" min="1" max="365" step="1" inputmode="numeric" value="14"></label></div>
+            <p id="gdInfo" style="font-size:.88rem;margin:.9rem 0 0"></p>`,
+        showCancelButton: true, confirmButtonText: 'Dar días', cancelButtonText: 'Cancelar', confirmButtonColor: '#2d9a4e', ...SWAL_DARK,
+        didOpen: el => {
+            const inp = el.querySelector('#gdDays');
+            const paint = () => {
+                const n = Number(inp.value), g = n >= 1 && n <= 365 ? grantDays(u.subscription, Math.round(n)) : null;
+                el.querySelector('#gdInfo').innerHTML = g ? `${g.text} el <b>${fmtDay(g.until)}</b>. No se le cobra nada.` : 'Escribí una cantidad de 1 a 365.';
+            };
+            el.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.n; paint(); }));
+            inp.addEventListener('input', paint); paint();
+        },
+        preConfirm: () => {
+            const n = Number(document.getElementById('gdDays').value);
+            if (!Number.isInteger(n) || n < 1 || n > 365) { Swal.showValidationMessage('Escribí una cantidad entera de 1 a 365'); return false; }
+            return n;
+        },
+    });
+    if (!days) return;
+    try {
+        // Se calcula sobre lo que hay guardado en ese momento (pudo pagar o elegir un plan con esta pantalla abierta)
+        const ref = db.collection('users').doc(uid);
+        const g = await db.runTransaction(async tx => {
+            const g = grantDays((await tx.get(ref)).data()?.subscription, days);
+            if (!g.error) tx.set(ref, { subscription: g.fields }, { merge: true });
+            return g;
+        });
+        if (u) u.subscription = (await ref.get()).data()?.subscription || u.subscription;
+        renderStats(); renderCharts(); renderTable();
+        if (g.error) { Swal.fire({ icon: 'info', title: 'No se le pueden dar días', html: `<span style="font-size:.88rem">${g.error}</span>`, ...SWAL_DARK }); return; }
+        Swal.fire({ icon: 'success', title: `Listo: ${days} día${days === 1 ? '' : 's'} más`, html: `<span style="font-size:.88rem">${g.text} el <b>${fmtDay(g.until)}</b>.</span>`, ...SWAL_DARK });
+    } catch (err) {
+        console.error(err);
+        Swal.fire({ icon: 'error', title: 'No se guardó', text: 'Probá de nuevo.', ...SWAL_DARK });
+    }
+}
 
 // Terminar la prueba gratis antes de tiempo (soporte, abusos o pruebas de cobro): no se puede volver a pedir
 async function endTrial(uid, name) {
