@@ -93,6 +93,12 @@ window.MenuI18n = (() => {
         '¿A nombre de quién?': ['Who is the order for?', 'Auf welchen Namen?', 'Au nom de qui ?'],
         'Total': ['Total', 'Gesamt', 'Total'],
         'Pagás al final, en el local.': ['You pay at the end, at the venue.', 'Sie bezahlen am Ende vor Ort.', 'Vous payez à la fin, sur place.'],
+        '¿A dónde te lo enviamos?': ['Where should we deliver it?', 'Wohin sollen wir liefern?', 'Où devons-nous livrer ?'],
+        'Calle, número, piso y localidad': ['Street, number, floor and city', 'Straße, Hausnummer, Stockwerk und Ort', 'Rue, numéro, étage et ville'],
+        'Direcciones que ya usaste': ['Addresses you’ve used', 'Bereits verwendete Adressen', 'Adresses déjà utilisées'],
+        'Escribí la dirección de entrega.': ['Enter the delivery address.', 'Geben Sie die Lieferadresse ein.', 'Indiquez l’adresse de livraison.'],
+        'Se envía a: {dir}': ['Deliver to: {dir}', 'Lieferung an: {dir}', 'Livraison à : {dir}'],
+        'en la barra de abajo, confirmá tu nombre y la dirección, y tocá Enviar pedido.': ['in the bar below, confirm your name and address, and tap Send order.', 'in der Leiste unten, bestätigen Sie Namen und Adresse und tippen Sie auf Bestellung senden.', 'dans la barre du bas, confirmez votre nom et l’adresse, puis touchez Envoyer la commande.'],
         'Enviar pedido': ['Send order', 'Bestellung senden', 'Envoyer la commande'],
         'Tu navegador no permite compartir la ubicación.': ['Your browser doesn’t allow sharing your location.', 'Ihr Browser erlaubt keine Standortfreigabe.', 'Votre navigateur ne permet pas de partager la position.'],
         'Para pedir desde la mesa tenés que permitir el acceso a tu ubicación (lo usamos solo para confirmar que estás en el local).': [

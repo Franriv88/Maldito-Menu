@@ -158,7 +158,7 @@ const GUIDE_STEPS = {
                        <p>Elegí el <b>tipo de negocio</b>:</p>
                        <ul>
                          <li><b>Restaurante</b>: los comensales piden desde la mesa.</li>
-                         <li><b>Catering</b>: cada cliente o empresa tiene su link y te hace pedidos a distancia.</li>
+                         <li><b>Catering</b>: cada cliente o empresa tiene su link y te hace pedidos a distancia. En cada pedido escribe la dirección de entrega.</li>
                        </ul>`,
             },
             {
@@ -187,7 +187,7 @@ const GUIDE_STEPS = {
                 html: catering
                     ? `<ul>
                          <li><b>Link</b> copia el link del cliente para mandárselo por WhatsApp o mail.</li>
-                         <li><b>Imprimir</b> saca su QR en papel.</li>
+                         <li><b>Imprimir</b> saca su QR en papel. Para que lleve tu logo, marcá «Con tu logo en el centro del QR».</li>
                          <li><b>Probar</b> abre el menú tal como lo ve tu cliente.</li>
                        </ul>`
                     : `<ul>

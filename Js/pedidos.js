@@ -140,6 +140,7 @@ auth.onAuthStateChanged(async user => {
         fillSettings();
         const nfcLogo = document.getElementById('stickerNfcLogo');
         if (nfcLogo) nfcLogo.checked = !!orderingCfg.stickerNfcLogo;
+        document.getElementById('stickerLogo').checked = !!orderingCfg.stickerLogo;
         processPrintQueue();
     });
     restRef().collection('mesas').onSnapshot(snap => {
@@ -147,6 +148,7 @@ auth.onAuthStateChanged(async user => {
         renderTableStrip();
     });
     startWifiHeartbeat();
+    loadBrandLogo(restDoc.data().logoUrl);
     restRef().collection('private').doc('ordering').get().then(doc => {
         privateCfg = doc.exists ? doc.data() : {};
         fillSettings();
@@ -255,7 +257,7 @@ function renderBoard(freshIds = new Set()) {
             <th>Productos</th><th>Estado</th><th style="text-align:right">Total</th></tr>`
         + history.slice().reverse().map(o => `
         <tr><td>${orderTime(o)}</td><td>#${o.number}</td><td>${esc(o.mesaLabel || '')}</td>
-        <td>${o.customerName ? esc(o.customerName) : '<span class="pd-muted">Sin nombre</span>'}</td>
+        <td>${o.customerName ? esc(o.customerName) : '<span class="pd-muted">Sin nombre</span>'}${o.deliveryAddress ? `<br><small>${esc(o.deliveryAddress)}</small>` : ''}</td>
         <td>${(o.items || []).map(i => `${i.qty}× ${esc(i.nombre)}`).join(', ')}</td>
         <td>${STATUS_LABEL[o.status]}</td><td style="text-align:right">${money(o.total)}</td></tr>`).join('') : '';
 }
@@ -277,6 +279,7 @@ function orderCard(o, isNew) {
             <span class="pd-card-num">#${o.number}</span>
         </div>
         <div class="pd-card-meta">${orderTime(o)} · ${minutesAgo(o)}${o.customerName ? ` · ${licon('user', 12)} <b>${esc(o.customerName)}</b>` : ''}</div>
+        ${o.deliveryAddress ? `<a class="pd-address" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.deliveryAddress)}" target="_blank" rel="noopener" title="Ver en Google Maps">${licon('map-pin', 14)} <span>${esc(o.deliveryAddress)}</span></a>` : ''}
         ${verificationBadges(o)}
         ${o.restrictions?.length ? `<div class="pd-restr">${o.restrictions.map(x =>
             `<span>${typeof restrictionIcon === 'function' ? restrictionIcon(x.id, 14) : ''} ${esc(x.label)}</span>`).join('')}</div>` : ''}
@@ -506,6 +509,7 @@ function ticketHTML(o) {
         <h1>${esc(orderTitle(o))}</h1>
         <h2>Pedido #${o.number}</h2>
         <div class="meta">${time}${o.customerName ? ' · ' + esc(o.customerName) : ''}<br>${esc(restName)}</div>
+        ${o.deliveryAddress ? `<div class="note"><b>ENTREGAR EN:</b><br>${esc(o.deliveryAddress)}</div>` : ''}
         <hr>
         ${o.restrictions?.length ? `<div class="restr">${o.restrictions.map(x => esc(x.label).toUpperCase()).join('<br>')}</div>` : ''}
         ${(o.items || []).map(i => `<div class="it">${i.qty} x ${esc(i.nombre)}</div>${i.nota ? `<div class="nt">&gt; ${esc(i.nota)}</div>` : ''}`).join('')}
@@ -555,6 +559,13 @@ function initTablesTab() {
         await restRef().collection('config').doc('ordering').set({ stickerNfcLogo: e.target.checked }, { merge: true });
         toastMsg(e.target.checked ? 'Los stickers van a llevar el logo de NFC' : 'Los stickers van sin logo de NFC');
     });
+    // Catering: el logo del negocio en el centro de los QR (config/ordering.stickerLogo; se guarda al tocarlo)
+    document.getElementById('stickerLogo').addEventListener('change', async e => {
+        orderingCfg.stickerLogo = e.target.checked;
+        renderTables();
+        await restRef().collection('config').doc('ordering').set({ stickerLogo: e.target.checked }, { merge: true });
+        toastMsg(e.target.checked ? 'Los QR van a llevar tu logo' : 'Los QR van sin logo');
+    });
     document.getElementById('tablesGrid').addEventListener('click', onTableClick);
     document.getElementById('tablesGrid').addEventListener('change', onTableRename);
     // Enter confirma el nombre (dispara el guardado al salir del campo)
@@ -588,6 +599,50 @@ async function addTables(n) {
     await saveTables(tables);
 }
 
+// ── Logo del negocio en el centro del QR (catering) ──
+// brandLogo: { src, ratio, light } — sin los márgenes transparentes; light = logo claro (va sobre fondo oscuro)
+let brandLogo = null;
+async function loadBrandLogo(fallback) {
+    const st  = (await restRef().collection('config').doc('styles').get().catch(() => null))?.data() || {};
+    const src = st.logoBase64 || st.logoStorageUrl || fallback;
+    const help = document.getElementById('stickerLogoHelp');
+    const input = document.getElementById('stickerLogo');
+    if (!src) {
+        input.disabled = true;
+        help.innerHTML = `Todavía no subiste tu logo. <a href="./admin.html?r=${encodeURIComponent(restaurantId)}" style="color:var(--pd-accent)">Subilo en el editor</a> y volvé.`;
+        return;
+    }
+    const img = new Image();
+    if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
+    img.src = src;
+    try { await img.decode(); } catch { input.disabled = true; help.textContent = 'No pudimos cargar tu logo. Recargá la página para intentar de nuevo.'; return; }
+    const iw = img.naturalWidth || 300, ih = img.naturalHeight || 300, k = Math.min(1, 500 / Math.max(iw, ih));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1, lum = 0, n = 0;
+    for (let y = 0, i = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, i += 4) {
+        if (d[i + 3] < 40) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        lum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; n++;
+    }
+    if (!n) { input.disabled = true; return; }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, cut = document.createElement('canvas');
+    cut.width = w; cut.height = h;
+    cut.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, w, h);
+    brandLogo = { src: cut.toDataURL('image/png'), ratio: w / h, light: n < w * h * 0.95 && lum / n > 0.65 };
+    renderTables();
+}
+const useBrandLogo = cat => cat && !!orderingCfg.stickerLogo && !!brandLogo;
+// Recuadro del logo, en partes del lado del QR: tapa ~7% del código (la corrección 'H' tolera hasta 30%)
+function brandBox() {
+    const r = Math.min(3, Math.max(0.5, brandLogo.ratio));
+    const w = Math.min(0.42, Math.sqrt(0.07 * r));
+    return { w, h: Math.min(0.32, w / r), bg: brandLogo.light ? '#1b1714' : '#fff' };
+}
+
 // level: corrección de errores del QR. 'H' (30%) cuando se le superpone un logo en el centro
 function qrSvg(text, level = 'M') {
     const qr = qrcode(0, level);
@@ -616,13 +671,16 @@ function renderTables() {
         : 'Tocá el nombre de una mesa para cambiarlo (por ejemplo: «Terraza 2» o «Barra»).';
     // Igual que el sticker impreso: con el logo de NFC en el centro si el restaurante lo eligió
     const withNfc = !shownCatering() && !!orderingCfg.stickerNfcLogo;
+    const brand = useBrandLogo(shownCatering()) ? brandBox() : null;
+    const pct = n => `${(n * 100).toFixed(1)}%`;
+    const brandHtml = brand && `<div class="pd-qrbrand" style="width:${pct(brand.w)};height:${pct(brand.h)};background:${brand.bg}"><img src="${brandLogo.src}" alt=""></div>`;
     grid.innerHTML = `<p class="pd-tname-tip">${licon('pencil', 13)} ${tip}</p>` + tables.map(t => `
         <div class="pd-table" data-id="${t.id}">
             <label class="pd-tname" title="Tocá para cambiar el nombre de la mesa">
                 <input class="pd-input" value="${esc(t.label)}" maxlength="30" aria-label="Nombre (editable)">
                 <span class="pd-tname-icon" aria-hidden="true">${licon('pencil', 13)}</span>
             </label>
-            <div class="pd-qr">${withNfc ? `${qrSvg(tableUrl(t.id), 'H')}<div class="pd-qrlogo">${licon('nfc', 16)}<b>NFC</b></div>` : qrSvg(tableUrl(t.id))}</div>
+            <div class="pd-qr">${withNfc ? `${qrSvg(tableUrl(t.id), 'H')}<div class="pd-qrlogo">${licon('nfc', 16)}<b>NFC</b></div>` : brand ? qrSvg(tableUrl(t.id), 'H') + brandHtml : qrSvg(tableUrl(t.id))}</div>
             <div class="pd-actions">
                 <button class="pd-btn" data-act="copy" title="Copiar link">${licon('link-2', 14)} Link</button>
                 ${canNfc ? `<button class="pd-btn" data-act="nfc">${licon('nfc', 14)} Grabar NFC</button>` : ''}
@@ -724,15 +782,17 @@ function stickersHtml(tables, o, autoPrint) {
     // Logo de NFC solo si el restaurante lo eligió (en catering no se usa)
     const withNfc = !isCatering() && !!orderingCfg.stickerNfcLogo;
     const { f, w, h, names, nameH, qr } = stickerLayout(tables, o);
+    const mm = n => `${n.toFixed(2)}mm`;
+    const brand = useBrandLogo(isCatering()) ? brandBox() : null;
     // El logo va en el centro del QR: con corrección 'H' el código se lee aunque una parte esté tapada
     // (el logo ocupa menos del 10% del área; 'H' tolera hasta 30%)
     const qrBlock = url => withNfc
         ? `<div class="qr">${qrSvg(url, 'H')}<div class="qrlogo">${licon('nfc', 22)}<b>NFC</b></div></div>`
+        : brand ? `<div class="qr">${qrSvg(url, 'H')}<div class="qrbrand"><img src="${brandLogo.src}" alt=""></div></div>`
         : `<div class="qr">${qrSvg(url)}</div>`;
     const hint = isCatering() ? 'Escaneá el QR<br>para hacer tu pedido'
         : withNfc ? 'Escaneá o acercá tu celular<br>para ver el menú y pedir'
         : 'Escaneá el QR<br>para ver el menú y pedir';
-    const mm = n => `${n.toFixed(2)}mm`;
     const cells = tables.map((t, i) => `<div class="st">${qrBlock(tableUrl(t.id))}
             <div class="mesa"><span style="font-size:${names[i].pt}pt">${esc(t.label)}</span></div>
             ${o.hint ? `<div class="hint">${hint}</div>` : ''}
@@ -755,6 +815,10 @@ function stickersHtml(tables, o, autoPrint) {
                   background: #fff; border-radius: ${mm(qr * .05)}; box-shadow: 0 0 0 ${mm(qr * .02)} #fff; color: #111; }
         .qrlogo svg { width: ${mm(qr * .145)}; height: ${mm(qr * .145)}; }
         .qrlogo b { font-size: ${mm(qr * .046)}; letter-spacing: .04em; line-height: 1.1; }
+        ${brand ? `.qrbrand { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: ${mm(qr * brand.w)}; height: ${mm(qr * brand.h)};
+                    padding: ${mm(qr * .02)}; background: ${brand.bg}; border-radius: ${mm(qr * .035)}; box-shadow: 0 0 0 ${mm(qr * .015)} #fff;
+                    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .qrbrand img { display: block; width: 100%; height: 100%; object-fit: contain; }` : ''}
         .mesa { flex: none; width: 100%; height: ${mm(nameH)}; display: flex; align-items: center; justify-content: center; font-weight: 800; line-height: 1.1; }
         .hint { flex: none; font-size: ${f.hint}pt; color: #444; line-height: 1.35; white-space: nowrap; }
         .rest { flex: none; max-width: 100%; font-size: ${f.rest}pt; color: #777; margin-top: 1mm; line-height: 1.3; letter-spacing: .04em;
@@ -943,6 +1007,7 @@ function fillSettings() {
     document.querySelector(`input[name="approval"][value="${c.approvalMode === 'direct' ? 'direct' : 'manual'}"]`).checked = true;
     document.getElementById('cfgSessions').checked = c.tableSessions !== false;
     document.getElementById('cfgWifi').checked = c.wifiCheck !== false;
+    document.getElementById('cfgAskAddress').checked = c.askAddress !== false;
     document.getElementById('cfgGeo').checked = !!c.geo?.enabled;
     document.getElementById('cfgLat').value = c.geo?.lat ?? '';
     document.getElementById('cfgLng').value = c.geo?.lng ?? '';
@@ -1083,6 +1148,7 @@ async function saveSettings() {
                 approvalMode: document.querySelector('input[name="approval"]:checked').value,
                 tableSessions: document.getElementById('cfgSessions').checked,
                 wifiCheck:     document.getElementById('cfgWifi').checked,
+                askAddress:    document.getElementById('cfgAskAddress').checked,   // solo se usa en catering
                 geo: {
                     enabled: geoOn,
                     lat: isFinite(lat) ? lat : null,

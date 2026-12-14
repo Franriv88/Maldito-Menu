@@ -32,6 +32,7 @@
     let myOrders = load(localStorage, ORDERS_KEY, []).filter(isFresh);   // [{ id, number, at, mesa }]
     save(localStorage, ORDERS_KEY, myOrders);
     const NAME_KEY = `diner_name_${restaurantId}`;         // nombre del comensal (obligatorio), recordado para el próximo pedido
+    const ADDR_KEY = `diner_addr_${restaurantId}`;         // catering: últimas direcciones de entrega usadas en este celular (máx. 3)
     let ordersTab = 'mine', tableData = null, tablePoll = null;
     // "Pedidos" solo aparece si hay algo para mostrar: pedidos de este celular o de la mesa
     let tableHasOrders = false, tableCheck = null;
@@ -108,7 +109,7 @@
             window.MenuGuide?.show(active ? 'order' : 'view', active && isCat() ? { steps: [
                 ['Tocá un producto', 'para ver su descripción.'],
                 ['Agregalo con +', 'y quitalo con −. Podés sumar varios.'],
-                ['Revisá tu pedido', 'en la barra de abajo, confirmá tu nombre y tocá Enviar pedido.'],
+                ['Revisá tu pedido', asksAddress() ? 'en la barra de abajo, confirmá tu nombre y la dirección, y tocá Enviar pedido.' : 'en la barra de abajo, confirmá tu nombre y tocá Enviar pedido.'],
                 ['Seguí el estado', 'en Pedidos: ahí te avisamos cuando lo confirmamos y cuando está listo.'],
             ] } : undefined);
         }
@@ -146,10 +147,7 @@
         const sheet = document.querySelector('#toSheet.open .to-sheet');
         if (sheet?.querySelector('.to-orders')) openOrders();
         else if (sheet?.querySelector('#toSend')) {
-            const note = sheet.querySelector('#toNote').value, name = sheet.querySelector('#toName').value;
-            openCart();
-            const again = document.querySelector('#toSheet .to-sheet');
-            if (again?.querySelector('#toNote')) { again.querySelector('#toNote').value = note; again.querySelector('#toName').value = name; }
+            reopenCart(sheet);
         }
     });
 
@@ -257,6 +255,8 @@
     // ── Catering / pedidos a distancia ────────────────────────
     // Cada "mesa" es un cliente (ej. «Marcela»): no hay mozo ni local, y el pedido es «Pedido de Marcela».
     const isCat = () => cfg?.businessType === 'catering';
+    // ¿A dónde se envía? Se pide en cada pedido (no siempre es el mismo lugar), salvo que el catering lo haya apagado
+    const asksAddress = () => isCat() && cfg.askAddress !== false;
 
     // ── Pausa y límite de pedidos (config/ordering.pause / capacityFullUntil) ──
     // Mismo texto por defecto y mismo {hasta} que functions/index.js
@@ -361,7 +361,18 @@
         clearInterval(tablePoll); tablePoll = null;
     }
 
+    // Vuelve a dibujar el pedido sin perder lo que ya se escribió
+    function reopenCart(el) {
+        const draft = ['#toNote', '#toName', '#toAddress'].map(id => [id, el.querySelector(id)?.value]);
+        openCart();
+        draft.forEach(([id, v]) => {
+            const field = document.querySelector(`#toSheet ${id}`);
+            if (field && v !== undefined) field.value = v;
+        });
+    }
+
     function openCart() {
+        const addresses = asksAddress() ? load(localStorage, ADDR_KEY, []) : [];
         const lines = Object.entries(cart);
         if (!lines.length) { closeSheet(); return; }
         const el = openSheet(`
@@ -395,12 +406,22 @@
             <label class="to-field">${T('Tu nombre')}
                 <input id="toName" maxlength="60" required autocomplete="given-name" placeholder="${T('¿A nombre de quién?')}" value="${esc(load(localStorage, NAME_KEY, ''))}">
             </label>
+            ${asksAddress() ? `
+            <label class="to-field">${T('¿A dónde te lo enviamos?')}
+                <input id="toAddress" maxlength="160" required autocomplete="street-address" placeholder="${T('Calle, número, piso y localidad')}" value="${esc(addresses[0] || '')}">
+            </label>
+            ${addresses.length > 1 ? `<div class="to-addrs" aria-label="${T('Direcciones que ya usaste')}">${addresses.map(a => `<button type="button" class="to-addr">${esc(a)}</button>`).join('')}</div>` : ''}` : ''}
             ${hidePrices ? '' : `<div class="to-total"><span>${T('Total')}</span><b>${money(cartTotal())}</b></div>`}
             ${isCat() ? '' : `<p class="to-hint">${T('Pagás al final, en el local.')}</p>`}
             <p class="to-error" id="toError"></p>
             <button class="to-send" type="button" id="toSend">${T('Enviar pedido')}</button>`);
 
         el.querySelector('.to-x').addEventListener('click', closeSheet);
+        el.querySelectorAll('.to-addr').forEach(b => b.addEventListener('click', () => {
+            const input = el.querySelector('#toAddress');
+            input.value = b.textContent;
+            input.classList.remove('to-invalid');
+        }));
         el.querySelectorAll('.to-restr').forEach(b => b.addEventListener('click', () => {
             const on = !restrictions.has(b.dataset.r);
             if (on) restrictions.add(b.dataset.r); else restrictions.delete(b.dataset.r);
@@ -410,10 +431,7 @@
         el.querySelectorAll('.to-stepper button').forEach(b => b.addEventListener('click', () => {
             const id = b.closest('.to-line').dataset.id;
             setQty(id, (cart[id]?.qty || 0) + Number(b.dataset.d));
-            const note = el.querySelector('#toNote').value, name = el.querySelector('#toName').value;
-            openCart();
-            const again = document.querySelector('#toSheet .to-sheet');
-            if (again?.querySelector('#toNote')) { again.querySelector('#toNote').value = note; again.querySelector('#toName').value = name; }
+            reopenCart(el);
         }));
         el.querySelector('#toSend').addEventListener('click', () => sendOrder(el));
     }
@@ -438,13 +456,16 @@
         const nameInput = el.querySelector('#toName');
         // Nombre de quien pide, obligatorio también en catering: el QR/NFC identifica al cliente
         // (ej. «Agencia AGP», mesaLabel) y el nombre a la persona (ej. «Juan», customerName)
-        if (!nameInput.value.trim()) {
-            errEl.textContent = T('Escribí tu nombre para enviar el pedido.');
-            nameInput.classList.add('to-invalid');
-            nameInput.focus();
-            nameInput.addEventListener('input', () => nameInput.classList.remove('to-invalid'), { once: true });
-            return;
-        }
+        const missing = (input, msg) => {
+            errEl.textContent = T(msg);
+            input.classList.add('to-invalid');
+            input.focus();
+            input.addEventListener('input', () => input.classList.remove('to-invalid'), { once: true });
+        };
+        if (!nameInput.value.trim()) return missing(nameInput, 'Escribí tu nombre para enviar el pedido.');
+        const addrInput = el.querySelector('#toAddress');
+        const address = addrInput?.value.trim() || '';
+        if (addrInput && address.length < 4) return missing(addrInput, 'Escribí la dirección de entrega.');
         btn.disabled = true;
 
         const payload = {
@@ -454,6 +475,7 @@
             note: el.querySelector('#toNote').value.trim(),
             name: el.querySelector('#toName').value.trim(),
             restrictions: [...restrictions],
+            ...(address && { address }),
         };
         const post = async body => {
             const r = await fetch(`${FUNCTIONS_BASE}/placeOrder`, {
@@ -490,6 +512,7 @@
             myOrders = myOrders.slice(0, 20);
             save(localStorage, ORDERS_KEY, myOrders);
             if (payload.name) save(localStorage, NAME_KEY, payload.name);
+            if (address) save(localStorage, ADDR_KEY, [address, ...load(localStorage, ADDR_KEY, []).filter(a => a !== address)].slice(0, 3));
             tableData = null; // que "Pedidos de la mesa" se recargue
             watchOrder(data.orderId);
             renderBar();
@@ -526,6 +549,7 @@
         <div class="to-order${mine ? ' mine' : ''}">
             <div class="to-order-head"><b>${title}</b><span class="to-status ${st.cls}">${st.label}</span></div>
             ${o.items ? `<ul>${o.items.map(i => `<li><span>${i.qty} × ${esc(i.nombre)}</span>${hidePrices || !i.precio ? '' : `<span>${money(i.precio * i.qty)}</span>`}</li>`).join('')}</ul>` : ''}
+            ${o.deliveryAddress ? `<p class="to-hint">${T('Se envía a: {dir}', { dir: esc(o.deliveryAddress) })}</p>` : ''}
             ${o.restrictions?.length ? `<div class="to-order-restr">${o.restrictions.map(x => `<span>${restrictionIcon(x.id, 13)} ${esc(T(x.label))}</span>`).join('')}</div>` : ''}
             ${!hidePrices && o.items ? `<div class="to-order-total"><span>${o.status === 'rechazado' ? T('No se cobra') : T('Subtotal')}</span><b>${money(o.total)}</b></div>` : ''}
         </div>`;

@@ -163,6 +163,8 @@ users/{uid}/
                      geo: {enabled, lat, lng, radius},
                      tables: [{id, label}], printMode: 'browser'|'epson'|'star'|'none', paperWidth,
                      stickerPrint: { perPage: 9|12|20|30, name (% del tamaño), hint, rest } (ventana «Imprimir los QR» de pedidos.html),
+                     stickerLogo (bool, solo catering: logo del negocio en el centro del QR),
+                     askAddress (solo catering; sin el campo = true): placeOrder exige la dirección → pedidos.deliveryAddress,
                      stickerNfcLogo (bool: los stickers impresos llevan el logo de NFC; solo restaurante) }
   mesas/{tableId}:  { open, openedAt, lastActivityAt, openedBy }  ← "mesa abierta" (vence a las 6 h sin actividad)
   private/ordering: { printerKey, webhookUrl, webhookSecret, counter, counterDay, rate, knownIps }  ← solo dueño

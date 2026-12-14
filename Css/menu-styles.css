@@ -479,6 +479,12 @@ body.ordering-on .page-wrapper { padding-bottom: 88px; }
     border: 1px solid color-mix(in srgb, var(--text-color) 30%, transparent);
     border-radius: 10px; padding: 10px 12px; resize: vertical;
 }
+.to-addrs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.to-addr {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+    font: .8rem var(--main-font-family); color: var(--title-color); padding: 8px 12px; border-radius: 999px;
+    background: transparent; border: 1px solid color-mix(in srgb, var(--text-color) 30%, transparent);
+}
 .to-total { display: flex; justify-content: space-between; margin-top: 16px; font-size: 1.05rem; color: var(--title-color); }
 .to-hint  { font-size: .78rem; opacity: .75; margin: 12px 0 0; line-height: 1.45; }
 .to-error { color: #e0697a; font-size: .85rem; margin: 10px 0 0; min-height: 0; line-height: 1.4; }

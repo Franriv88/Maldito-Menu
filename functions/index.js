@@ -1320,7 +1320,7 @@ exports.placeOrder = onRequest(
     { cors: true, invoker: "public" },
     async (req, res) => {
         if (req.method !== "POST") { res.status(405).send("Method Not Allowed"); return; }
-        const { r, mesa, items, note, name, coords, restrictions } = req.body || {};
+        const { r, mesa, items, note, name, address, coords, restrictions } = req.body || {};
         if (typeof r !== "string" || typeof mesa !== "string" || !Array.isArray(items) || !items.length) {
             res.status(400).json({ error: "Pedido inválido" }); return;
         }
@@ -1352,6 +1352,12 @@ exports.placeOrder = onRequest(
         // Catering / pedidos a distancia: cada "mesa" es un cliente con su link; no se verifica presencia
         const isCatering = cfg.businessType === "catering";
         const now        = Date.now();
+
+        // Catering: a dónde se envía (config/ordering.askAddress; sin el campo = se pide)
+        const deliveryAddress = isCatering && cfg.askAddress !== false ? String(address || "").replace(/\s+/g, " ").trim().slice(0, 160) : "";
+        if (isCatering && cfg.askAddress !== false && deliveryAddress.length < 4) {
+            res.status(400).json({ error: "Escribí la dirección de entrega.", code: "need_address" }); return;
+        }
 
         // ── Pausa manual ("no recibir pedidos hasta…") ──
         const pauseUntil = cfg.pause?.until?.toMillis?.() || 0;
@@ -1464,6 +1470,7 @@ exports.placeOrder = onRequest(
                     restrictions: [...new Set(Array.isArray(restrictions) ? restrictions : [])]
                         .filter(id => RESTRICTIONS[id]).map(id => ({ id, label: RESTRICTIONS[id] })),
                     customerName: String(name || "").trim().slice(0, 60),
+                    ...(deliveryAddress && { deliveryAddress }),
                     status:     direct ? "en_cocina" : "pendiente",
                     printStatus: direct ? "queued" : "none",
                     distance,
@@ -1794,6 +1801,7 @@ exports.onOrderWritten = onDocumentWritten(
             total:        after.total,
             note:         after.note,
             customerName: after.customerName,
+            deliveryAddress: after.deliveryAddress || null,   // solo catering
             restrictions: after.restrictions || [],
             createdAt:    after.createdAt?.toDate?.().toISOString() || null,
         });
@@ -1825,6 +1833,9 @@ function ticketLines(o, width = 42) {
             .toISOString().slice(11, 16) + (o.customerName ? `  ${o.customerName}` : ""),
         line,
     ];
+    if (o.deliveryAddress) {
+        out.push("ENTREGAR EN:", ...(o.deliveryAddress.match(new RegExp(`.{1,${width}}(?:\\s|$)|.{1,${width}}`, "g")) || []).map(x => x.trim()), line);
+    }
     // Restricciones bien visibles arriba del ticket
     if (o.restrictions?.length) {
         out.push(`*** ${o.restrictions.map(x => x.label.toUpperCase()).join(" / ")} ***`, line);
